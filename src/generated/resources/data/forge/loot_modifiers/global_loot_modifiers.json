@@ -1,0 +1,12 @@
+{
+  "entries": [
+    "echo_orb:mineshaft_orb_loot",
+    "echo_orb:jungle_temple_orb_loot",
+    "echo_orb:end_city_orb_loot",
+    "echo_orb:dungeon_orb_loot",
+    "echo_orb:desert_pyramid_orb_loot",
+    "echo_orb:stronghold_orb_loot",
+    "echo_orb:ancient_city_orb_loot"
+  ],
+  "replace": false
+}

@@ -1,0 +1,25 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "A": {
+      "item": "minecraft:amethyst_shard"
+    },
+    "R": {
+      "item": "minecraft:redstone"
+    },
+    "S": {
+      "item": "minecraft:slime_ball"
+    }
+  },
+  "pattern": [
+    " A ",
+    "ASA",
+    " R "
+  ],
+  "result": {
+    "count": 4,
+    "item": "echo_orb:consumable_echo_orb"
+  },
+  "show_notification": true
+}

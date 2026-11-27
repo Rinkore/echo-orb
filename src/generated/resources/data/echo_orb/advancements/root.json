@@ -1,0 +1,38 @@
+{
+  "criteria": {
+    "has_blank_or_orb": {
+      "conditions": {
+        "items": [
+          {
+            "items": [
+              "echo_orb:blank_rune"
+            ]
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    }
+  },
+  "display": {
+    "announce_to_chat": true,
+    "background": "minecraft:textures/block/amethyst_block.png",
+    "description": {
+      "translate": "advancement.echo_orb.root.desc"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "item": "echo_orb:apprentice_echo_orb"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancement.echo_orb.root.title"
+    }
+  },
+  "requirements": [
+    [
+      "has_blank_or_orb"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

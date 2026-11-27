@@ -1,0 +1,25 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "A": {
+      "item": "minecraft:amethyst_shard"
+    },
+    "L": {
+      "item": "minecraft:lapis_lazuli"
+    },
+    "S": {
+      "item": "minecraft:smooth_stone"
+    }
+  },
+  "pattern": [
+    " L ",
+    "SAS",
+    " L "
+  ],
+  "result": {
+    "count": 4,
+    "item": "echo_orb:blank_rune"
+  },
+  "show_notification": true
+}

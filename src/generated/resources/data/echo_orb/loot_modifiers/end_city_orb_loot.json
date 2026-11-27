@@ -1,0 +1,12 @@
+{
+  "type": "echo_orb:echo_orb_loot",
+  "conditions": [
+    {
+      "condition": "forge:loot_table_id",
+      "loot_table_id": "minecraft:chests/end_city_treasure"
+    }
+  ],
+  "orb_chance": 0.65,
+  "rune_chance": 0.95,
+  "tier": 4
+}

@@ -1,0 +1,12 @@
+{
+  "type": "echo_orb:echo_orb_loot",
+  "conditions": [
+    {
+      "condition": "forge:loot_table_id",
+      "loot_table_id": "minecraft:chests/simple_dungeon"
+    }
+  ],
+  "orb_chance": 0.3,
+  "rune_chance": 0.6,
+  "tier": 2
+}

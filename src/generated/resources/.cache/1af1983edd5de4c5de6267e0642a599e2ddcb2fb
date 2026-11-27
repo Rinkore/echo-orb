@@ -1,0 +1,9 @@
+// 1.20.1	2026-11-27T23:07:16.8364744	Global Loot Modifiers : echo_orb
+ac53fba15d528ab81baee1612c1f97ef4834c1ac data/echo_orb/loot_modifiers/ancient_city_orb_loot.json
+ea46a4890d83c0296f57fa2548126492014f54cb data/echo_orb/loot_modifiers/desert_pyramid_orb_loot.json
+eea5e5749d88c3b14bd6291e2c8cf0c4aa8086a4 data/echo_orb/loot_modifiers/dungeon_orb_loot.json
+0f7bfdca539f6ae0cd97b40cfc81855b71fbaa69 data/echo_orb/loot_modifiers/end_city_orb_loot.json
+3fd223847c87080be68e66c30c44fdb6340322ca data/echo_orb/loot_modifiers/jungle_temple_orb_loot.json
+337edd68e9f13c6994539449adc4cad31c071a6f data/echo_orb/loot_modifiers/mineshaft_orb_loot.json
+43a2769dcf7eb01033b470fa4cc5d2ac83b5ac40 data/echo_orb/loot_modifiers/stronghold_orb_loot.json
+419d841d95f6e81d30eb62dcf0c0cee9f5348eef data/forge/loot_modifiers/global_loot_modifiers.json

@@ -1,0 +1,8 @@
+{
+  "values": [
+    "echo_orb:consumable_echo_orb",
+    "echo_orb:apprentice_echo_orb",
+    "echo_orb:resonant_echo_orb",
+    "echo_orb:void_echo_orb"
+  ]
+}

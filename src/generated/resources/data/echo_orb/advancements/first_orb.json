@@ -1,0 +1,38 @@
+{
+  "parent": "echo_orb:root",
+  "criteria": {
+    "has_apprentice_orb": {
+      "conditions": {
+        "items": [
+          {
+            "items": [
+              "echo_orb:apprentice_echo_orb"
+            ]
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    }
+  },
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancement.echo_orb.first_orb.desc"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "item": "echo_orb:apprentice_echo_orb"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancement.echo_orb.first_orb.title"
+    }
+  },
+  "requirements": [
+    [
+      "has_apprentice_orb"
+    ]
+  ],
+  "sends_telemetry_event": true
+}
