@@ -78,11 +78,8 @@ public class ModRecipeProvider extends RecipeProvider {
         runeRecipe(writer, "mod_bounces_down", Items.FLINT);
         runeRecipe(writer, "mod_hitbox_up", Items.PUFFERFISH);
         runeRecipe(writer, "mod_hitbox_down", Items.RABBIT_FOOT);
-        runeRecipe(writer, "mod_resonance_up", Items.LAPIS_BLOCK);
-        runeRecipe(writer, "mod_resonance_down", Items.COAL);
-        runeRecipe(writer, "mod_regen_up", Items.GLOW_BERRIES);
-        runeRecipe(writer, "mod_regen_down", Items.SOUL_SAND);
         runeRecipe(writer, "mod_recovery_drop", Items.COBBLESTONE);
+        runeRecipe2(writer, "mod_recovery_destroy", Items.AMETHYST_SHARD, Items.GUNPOWDER);
         runeRecipe(writer, "mod_orb_immune", Items.GLASS);
 
         // T2 utility recipes
@@ -100,6 +97,9 @@ public class ModRecipeProvider extends RecipeProvider {
         runeRecipe2(writer, "trigger_on_hit", Items.TRIPWIRE_HOOK, Items.REDSTONE);
         runeRecipe2(writer, "trigger_timer", Items.CLOCK, Items.REDSTONE);
         runeRecipe2(writer, "material_sensor", Items.OBSERVER, Items.REDSTONE);
+        runeRecipe2(writer, "owner_homing", Items.COMPASS, Items.ENDER_PEARL);
+        runeRecipe2(writer, "child_track_mother", Items.COMPASS, Items.AMETHYST_SHARD);
+        runeRecipe2(writer, "mod_child_split", Items.ECHO_SHARD, Items.PRISMARINE_CRYSTALS);
     }
 
     private void runeRecipe(Consumer<FinishedRecipe> writer, String runeId, Item catalyst) {

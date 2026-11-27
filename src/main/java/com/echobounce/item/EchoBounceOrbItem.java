@@ -1,42 +1,59 @@
 package com.echobounce.item;
 
+import com.echobounce.EchoBounceOrbMod;
 import com.echobounce.core.OrbStats;
 import com.echobounce.engine.OrbDeckEngine;
 import com.echobounce.entity.EchoBounceOrbEntity;
 import com.echobounce.menu.OrbBenchMenu;
+import com.echobounce.registry.ModItems;
 import com.echobounce.rune.RuneDefinition;
 import com.echobounce.rune.RuneRegistry;
 import com.echobounce.safety.OrbRecoverySavedData;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.BlockSource;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Position;
+import net.minecraft.core.dispenser.DefaultDispenseItemBehavior;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.DispenserBlock;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.event.AnvilUpdateEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.network.NetworkHooks;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
 /**
- * Programmable Echo Orb item.
- * Supports lazy resonance calculation, zero re-equip jitter, and shift-right-click portable weaving.
+ * Programmable Echo Orb item with durability bar, anvil amethyst repair,
+ * zero re-equip jitter, and shift-right-click rune backpack.
  */
+@Mod.EventBusSubscriber(modid = EchoBounceOrbMod.MOD_ID)
 public class EchoBounceOrbItem extends Item {
 
+    private static final int REPAIR_PER_SHARD = 250;
     private final OrbStats.RecoveryMode defaultRecoveryMode;
+    private final int defaultGridSize;
 
-    public EchoBounceOrbItem(OrbStats.RecoveryMode defaultRecoveryMode, Properties properties) {
+    public EchoBounceOrbItem(OrbStats.RecoveryMode defaultRecoveryMode, int defaultGridSize, Properties properties) {
         super(properties);
         this.defaultRecoveryMode = defaultRecoveryMode;
+        this.defaultGridSize = defaultGridSize;
     }
 
     public OrbStats.RecoveryMode getDefaultRecoveryMode() {
@@ -45,24 +62,64 @@ public class EchoBounceOrbItem extends Item {
 
     public OrbStats getOrCreateStats(ItemStack stack) {
         if (stack.getTag() == null || !stack.getTag().contains(OrbStats.NBT_ROOT)) {
-            OrbStats defaults = switch (defaultRecoveryMode) {
-                case NONE -> OrbStats.createConsumable();
-                case DROP -> OrbStats.createApprentice();
-                case RETURN, TELEPORT -> {
-                    OrbStats s = OrbStats.createApprentice();
-                    s.setRecoveryMode(defaultRecoveryMode);
-                    s.setGridSize(defaultRecoveryMode == OrbStats.RecoveryMode.TELEPORT ? 5 : 4);
-                    s.setMaxBounces(defaultRecoveryMode == OrbStats.RecoveryMode.TELEPORT ? 4 : 3);
-                    s.setMaxResonance(160.0f);
-                    s.setResonance(160.0f);
-                    s.setRegenPerTick(0.85f);
-                    yield s;
-                }
-            };
+            OrbStats defaults = defaultGridSize <= 2 ? OrbStats.createConsumable() : OrbStats.createApprentice();
+            defaults.setGridSize(defaultGridSize);
+            defaults.setRecoveryMode(defaultRecoveryMode);
             defaults.saveToItemStack(stack);
             return defaults;
         }
         return OrbStats.fromItemStack(stack);
+    }
+
+    @Override
+    public boolean isBarVisible(ItemStack stack) {
+        OrbStats stats = getOrCreateStats(stack);
+        return stats.getMaxDurability() > 0 && stats.getDurability() < stats.getMaxDurability();
+    }
+
+    @Override
+    public int getBarWidth(ItemStack stack) {
+        OrbStats stats = getOrCreateStats(stack);
+        if (stats.getMaxDurability() <= 0) return 0;
+        return Math.round(13.0f * stats.getDurability() / stats.getMaxDurability());
+    }
+
+    @Override
+    public int getBarColor(ItemStack stack) {
+        OrbStats stats = getOrCreateStats(stack);
+        float ratio = stats.getMaxDurability() > 0 ? (float) stats.getDurability() / stats.getMaxDurability() : 0.0f;
+        return Mth.hsvToRgb(Math.max(0.0f, ratio) / 3.0f, 1.0f, 1.0f);
+    }
+
+    @Override
+    public boolean isValidRepairItem(ItemStack toRepair, ItemStack repair) {
+        return repair.is(Items.AMETHYST_SHARD) || super.isValidRepairItem(toRepair, repair);
+    }
+
+    @SubscribeEvent
+    public static void onAnvilUpdate(AnvilUpdateEvent event) {
+        ItemStack left = event.getLeft();
+        ItemStack right = event.getRight();
+        if (!(left.getItem() instanceof EchoBounceOrbItem orbItem) || !right.is(Items.AMETHYST_SHARD)) {
+            return;
+        }
+        OrbStats stats = orbItem.getOrCreateStats(left);
+        if (stats.getDurability() >= stats.getMaxDurability()) {
+            return;
+        }
+        int missing = stats.getMaxDurability() - stats.getDurability();
+        int maxShardsNeeded = (int) Math.ceil((double) missing / REPAIR_PER_SHARD);
+        int shardsUsed = Math.min(right.getCount(), maxShardsNeeded);
+        if (shardsUsed <= 0) return;
+
+        ItemStack out = left.copy();
+        OrbStats outStats = orbItem.getOrCreateStats(out);
+        outStats.repairDurability(shardsUsed * REPAIR_PER_SHARD);
+        outStats.saveToItemStack(out);
+
+        event.setOutput(out);
+        event.setMaterialCost(shardsUsed);
+        event.setCost(shardsUsed);
     }
 
     @Override
@@ -75,7 +132,6 @@ public class EchoBounceOrbItem extends Item {
         ItemStack stack = player.getItemInHand(hand);
 
         if (player.isShiftKeyDown()) {
-            // Portable weaving GUI (wired in Stage 3)
             if (!level.isClientSide && player instanceof ServerPlayer sp) {
                 openPortableBench(sp, hand);
             }
@@ -90,8 +146,12 @@ public class EchoBounceOrbItem extends Item {
             }
 
             OrbStats stats = getOrCreateStats(stack);
-            stats.syncResonance(level.getGameTime());
-            stats.saveToItemStack(stack);
+            if (stats.getMaxDurability() > 0 && stats.getDurability() <= 0) {
+                sp.displayClientMessage(Component.translatable("message.echo_orb.no_durability"), true);
+                level.playSound(null, sp.getX(), sp.getY(), sp.getZ(),
+                        SoundEvents.NOTE_BLOCK_BASS.get(), SoundSource.PLAYERS, 0.8f, 0.5f);
+                return InteractionResultHolder.fail(stack);
+            }
 
             OrbStats effectiveStats = OrbDeckEngine.computeEffectiveStats(stats);
             ItemStack orbSnapshot = stack.copy();
@@ -113,8 +173,50 @@ public class EchoBounceOrbItem extends Item {
     }
 
     /**
-     * Hook for opening portable OrbBenchMenu; completed in Stage 3.
+     * Registers Dispenser launch behavior for all Echo Orb items.
      */
+    public static void registerDispenserBehaviors() {
+        DefaultDispenseItemBehavior behavior = new DefaultDispenseItemBehavior() {
+            @Override
+            protected ItemStack execute(BlockSource source, ItemStack stack) {
+                if (!(stack.getItem() instanceof EchoBounceOrbItem orbItem)) {
+                    return super.execute(source, stack);
+                }
+                Level level = source.getLevel();
+                OrbStats stats = orbItem.getOrCreateStats(stack);
+                if (stats.getMaxDurability() > 0 && stats.getDurability() <= 0) {
+                    level.levelEvent(1001, source.getPos(), 0);
+                    return stack;
+                }
+
+                Direction facing = source.getBlockState().getValue(DispenserBlock.FACING);
+                Position dispensePos = DispenserBlock.getDispensePosition(source);
+                OrbStats effectiveStats = OrbDeckEngine.computeEffectiveStats(stats);
+
+                ItemStack orbSnapshot = stack.copy();
+                orbSnapshot.setCount(1);
+
+                EchoBounceOrbEntity entity = new EchoBounceOrbEntity(
+                        level, dispensePos.x(), dispensePos.y(), dispensePos.z(),
+                        source.getPos(), orbSnapshot, effectiveStats);
+                entity.launchInDirection(Vec3.atLowerCornerOf(facing.getNormal()), effectiveStats);
+                level.addFreshEntity(entity);
+
+                level.playSound(null, dispensePos.x(), dispensePos.y(), dispensePos.z(),
+                        SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 0.8f, 1.2f);
+                level.levelEvent(1000, source.getPos(), 0);
+
+                stack.shrink(1);
+                return stack;
+            }
+        };
+
+        DispenserBlock.registerBehavior(ModItems.CONSUMABLE_ORB.get(), behavior);
+        DispenserBlock.registerBehavior(ModItems.APPRENTICE_ORB.get(), behavior);
+        DispenserBlock.registerBehavior(ModItems.RESONANT_ORB.get(), behavior);
+        DispenserBlock.registerBehavior(ModItems.VOID_ORB.get(), behavior);
+    }
+
     protected void openPortableBench(ServerPlayer player, InteractionHand hand) {
         NetworkHooks.openScreen(player,
                 new SimpleMenuProvider(
@@ -131,63 +233,39 @@ public class EchoBounceOrbItem extends Item {
     @Override
     public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltip, TooltipFlag flag) {
         OrbStats stats = getOrCreateStats(stack);
-        long gameTime = level != null ? level.getGameTime() : 0L;
-        float currentRes = level != null ? stats.getCurrentResonance(gameTime) : stats.getResonance();
 
-        // Grid Capacity & Resonance
-        tooltip.add(Component.translatable("tooltip.echo_orb.capacity",
-                        stats.getGridSize(), stats.getGridSize(), stats.getCapacity())
-                .withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.translatable("tooltip.echo_orb.resonance",
-                        String.format("%.0f", currentRes),
-                        String.format("%.0f", stats.getMaxResonance()),
-                        String.format("%.1f", stats.getRegenPerTick() * 20.0f))
+        tooltip.add(Component.translatable("tooltip.echo_orb.summary",
+                        stats.getGridSize(), stats.getGridSize(),
+                        stats.getDurability(), stats.getMaxDurability())
                 .withStyle(ChatFormatting.AQUA));
 
-        // Spread
-        tooltip.add(Component.translatable("tooltip.echo_orb.wrap_spread",
-                        String.format("%.1f", stats.getSpread()))
-                .withStyle(ChatFormatting.DARK_AQUA));
-
-        // Physics
-        tooltip.add(Component.translatable("tooltip.echo_orb.physics",
-                        String.format("%.2f", stats.getElasticity()),
-                        stats.getMaxBounces(),
-                        String.format("%.3f", stats.getGravity()))
-                .withStyle(ChatFormatting.GRAY));
-
-        // Fluid & Recovery
         tooltip.add(Component.translatable("tooltip.echo_orb.modes",
                         Component.translatable("tooltip.echo_orb.fluid." + stats.getFluidMode().name().toLowerCase()),
                         Component.translatable("tooltip.echo_orb.recovery." + stats.getRecoveryMode().name().toLowerCase()))
                 .withStyle(ChatFormatting.YELLOW));
 
-        // AlwaysCast
-        if (!stats.getAlwaysCast().isEmpty()) {
-            tooltip.add(Component.translatable("tooltip.echo_orb.always_cast")
-                    .withStyle(ChatFormatting.GOLD));
-            for (String ac : stats.getAlwaysCast()) {
-                RuneDefinition def = RuneRegistry.get(ac);
-                if (def != null) {
-                    tooltip.add(Component.literal("  ★ ").withStyle(ChatFormatting.GOLD)
-                            .append(Component.translatable(def.getTranslationKey())
-                                    .withStyle(s -> s.withColor(def.category().getRgbColor()))));
-                }
-            }
-        }
+        tooltip.add(Component.translatable("tooltip.echo_orb.physics",
+                        stats.getMaxBounces(),
+                        String.format("%.2f", stats.getElasticity()),
+                        String.format("%.3f", stats.getGravity()),
+                        String.format("%.1f", stats.getSpread()))
+                .withStyle(ChatFormatting.GRAY));
 
-        // Socketed Runes
+        appendInlineRuneList(tooltip,
+                Component.translatable("tooltip.echo_orb.always_cast").withStyle(ChatFormatting.GOLD),
+                stats.getAlwaysCast());
+
         List<String> nonEmpty = stats.getNonEmptyRunes();
-        if (!nonEmpty.isEmpty()) {
-            tooltip.add(Component.translatable("tooltip.echo_orb.runes_header", nonEmpty.size(), stats.getCapacity())
-                    .withStyle(ChatFormatting.WHITE));
-            StringBuilder line = new StringBuilder();
-            for (int i = 0; i < nonEmpty.size(); i++) {
-                RuneDefinition def = RuneRegistry.get(nonEmpty.get(i));
-                if (def != null) {
-                    tooltip.add(Component.literal("  • ").withStyle(ChatFormatting.DARK_GRAY)
-                            .append(Component.translatable(def.getTranslationKey())
-                                    .withStyle(s -> s.withColor(def.category().getRgbColor()))));
+        int nestedCount = stats.getNestedOrbs().size();
+        if (!nonEmpty.isEmpty() || nestedCount > 0) {
+            appendInlineRuneList(tooltip,
+                    Component.translatable("tooltip.echo_orb.runes_header", nonEmpty.size() + nestedCount, stats.getCapacity())
+                            .withStyle(ChatFormatting.WHITE),
+                    nonEmpty);
+            for (ItemStack nested : stats.getNestedOrbs().values()) {
+                if (!nested.isEmpty()) {
+                    tooltip.add(Component.literal("  · ").withStyle(ChatFormatting.DARK_GRAY)
+                            .append(nested.getHoverName().copy().withStyle(ChatFormatting.AQUA)));
                 }
             }
         } else {
@@ -197,5 +275,29 @@ public class EchoBounceOrbItem extends Item {
 
         tooltip.add(Component.translatable("tooltip.echo_orb.hint_weave")
                 .withStyle(ChatFormatting.DARK_GRAY, ChatFormatting.ITALIC));
+    }
+
+    private static void appendInlineRuneList(List<Component> tooltip, Component header, List<String> runeIds) {
+        if (runeIds.isEmpty()) return;
+        final int perLine = 4;
+        net.minecraft.network.chat.MutableComponent line = header.copy();
+        int countOnLine = 0;
+        for (String id : runeIds) {
+            RuneDefinition def = RuneRegistry.get(id);
+            if (def == null) continue;
+            if (countOnLine >= perLine) {
+                tooltip.add(line);
+                line = Component.literal("  ");
+                countOnLine = 0;
+            } else {
+                line.append(Component.literal(countOnLine == 0 ? " " : " · ").withStyle(ChatFormatting.DARK_GRAY));
+            }
+            line.append(Component.translatable(def.getTranslationKey())
+                    .withStyle(st -> st.withColor(def.subcategory().getRgbColor())));
+            countOnLine++;
+        }
+        if (countOnLine > 0) {
+            tooltip.add(line);
+        }
     }
 }

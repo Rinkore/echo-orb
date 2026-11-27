@@ -23,7 +23,6 @@
     "echo_orb:rune_power_amp",
     "echo_orb:rune_area_expand",
     "echo_orb:rune_duration_extend",
-    "echo_orb:rune_resonance_throttle",
     "echo_orb:rune_terrain_protect",
     "echo_orb:rune_silk_touch",
     "echo_orb:rune_fortune_amp",
@@ -35,7 +34,6 @@
     "echo_orb:rune_split_three",
     "echo_orb:rune_star_burst",
     "echo_orb:rune_cluster_bomb",
-    "echo_orb:rune_meta_blood_pact",
     "echo_orb:rune_speed_boost",
     "echo_orb:rune_air_brake",
     "echo_orb:rune_mod_elasticity_up",
@@ -48,10 +46,6 @@
     "echo_orb:rune_mod_scatter",
     "echo_orb:rune_mod_hitbox_up",
     "echo_orb:rune_mod_hitbox_down",
-    "echo_orb:rune_mod_resonance_up",
-    "echo_orb:rune_mod_resonance_down",
-    "echo_orb:rune_mod_regen_up",
-    "echo_orb:rune_mod_regen_down",
     "echo_orb:rune_mod_fluid_bounce",
     "echo_orb:rune_mod_fluid_pass",
     "echo_orb:rune_mod_pierce",
@@ -62,6 +56,7 @@
     "echo_orb:rune_mod_recovery_return",
     "echo_orb:rune_mod_recovery_teleport",
     "echo_orb:rune_mod_recovery_drop",
+    "echo_orb:rune_mod_recovery_destroy",
     "echo_orb:rune_mod_orb_immune",
     "echo_orb:rune_trigger_on_hit",
     "echo_orb:rune_trigger_timer",
@@ -70,6 +65,8 @@
     "echo_orb:rune_meta_alpha",
     "echo_orb:rune_meta_omega",
     "echo_orb:rune_meta_echo_repeat",
-    "echo_orb:rune_meta_branch_res"
+    "echo_orb:rune_owner_homing",
+    "echo_orb:rune_child_track_mother",
+    "echo_orb:rune_mod_child_split"
   ]
 }

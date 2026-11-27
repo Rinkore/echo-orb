@@ -1,4 +1,4 @@
-// 1.20.1	2026-11-27T23:07:16.8364744	Global Loot Modifiers : echo_orb
+// 1.20.1	2026-11-28T00:18:11.5012109	Global Loot Modifiers : echo_orb
 ac53fba15d528ab81baee1612c1f97ef4834c1ac data/echo_orb/loot_modifiers/ancient_city_orb_loot.json
 ea46a4890d83c0296f57fa2548126492014f54cb data/echo_orb/loot_modifiers/desert_pyramid_orb_loot.json
 eea5e5749d88c3b14bd6291e2c8cf0c4aa8086a4 data/echo_orb/loot_modifiers/dungeon_orb_loot.json

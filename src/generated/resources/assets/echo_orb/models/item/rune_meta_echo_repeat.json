@@ -1,6 +1,6 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "echo_orb:item/rune_multicast"
+    "layer0": "echo_orb:item/rune_meta_echo_repeat"
   }
 }

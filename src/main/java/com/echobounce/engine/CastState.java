@@ -4,6 +4,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -16,7 +17,6 @@ public class CastState {
     public float powerMultiplier = 1.0f;
     public float radiusMultiplier = 1.0f;
     public float durationMultiplier = 1.0f;
-    public float costMultiplier = 1.0f;
 
     public float spreadOffset = 0.0f;
     public float speedMultiplier = 1.0f;
@@ -29,21 +29,28 @@ public class CastState {
     public boolean terrainProtect = false;
     public boolean silkTouch = false;
     public int fortuneLevel = 0;
+    public boolean magnetPickup = false;
     public boolean allyExempt = false;
+    public boolean childTrackMother = false;
 
-    public boolean bloodPact = false;
     public String splitPattern = "NONE"; // NONE, TWO, THREE, STAR, CLUSTER
 
-    public float rawResonanceCost = 0.0f;
+    public record NestedOrbEntry(int slotIndex, ItemStack stack) {}
+
+    public int rawDurabilityCost = 0;
+    public float durabilityMultiplier = 1.0f;
     public final List<String> activeRunes = new ArrayList<>();
     public final List<String> drawnRunes = new ArrayList<>();
+    public final List<NestedOrbEntry> nestedOrbs = new ArrayList<>();
 
-    public float getEffectiveResonanceCost() {
-        return Math.max(0.0f, rawResonanceCost * costMultiplier);
+    public int getEffectiveDurabilityCost() {
+        if (rawDurabilityCost <= 0) return 0;
+        return Math.max(1, Math.round(rawDurabilityCost * durabilityMultiplier));
     }
 
     public boolean isEmpty() {
-        return activeRunes.isEmpty() && "NONE".equals(splitPattern) && !airBrake && hoverTicks <= 0
+        return activeRunes.isEmpty() && nestedOrbs.isEmpty() && "NONE".equals(splitPattern)
+                && !airBrake && hoverTicks <= 0
                 && !homing && !groundHug && !phaseThrough && speedMultiplier == 1.0f;
     }
 
@@ -52,7 +59,6 @@ public class CastState {
         tag.putFloat("Power", powerMultiplier);
         tag.putFloat("Radius", radiusMultiplier);
         tag.putFloat("Duration", durationMultiplier);
-        tag.putFloat("CostMult", costMultiplier);
         tag.putFloat("Spread", spreadOffset);
         tag.putFloat("Speed", speedMultiplier);
         tag.putBoolean("AirBrake", airBrake);
@@ -63,10 +69,12 @@ public class CastState {
         tag.putBoolean("TerrainProtect", terrainProtect);
         tag.putBoolean("SilkTouch", silkTouch);
         tag.putInt("Fortune", fortuneLevel);
+        tag.putBoolean("MagnetPickup", magnetPickup);
         tag.putBoolean("AllyExempt", allyExempt);
-        tag.putBoolean("BloodPact", bloodPact);
+        tag.putBoolean("ChildTrackMother", childTrackMother);
         tag.putString("SplitPattern", splitPattern);
-        tag.putFloat("RawCost", rawResonanceCost);
+        tag.putInt("RawCost", rawDurabilityCost);
+        tag.putFloat("DurabilityMult", durabilityMultiplier);
 
         ListTag actives = new ListTag();
         for (String r : activeRunes) actives.add(StringTag.valueOf(r));
@@ -75,6 +83,17 @@ public class CastState {
         ListTag drawn = new ListTag();
         for (String r : drawnRunes) drawn.add(StringTag.valueOf(r));
         tag.put("DrawnRunes", drawn);
+
+        ListTag nestedTag = new ListTag();
+        for (NestedOrbEntry entry : nestedOrbs) {
+            if (!entry.stack().isEmpty()) {
+                CompoundTag nt = new CompoundTag();
+                nt.putInt("Slot", entry.slotIndex());
+                nt.put("Stack", entry.stack().save(new CompoundTag()));
+                nestedTag.add(nt);
+            }
+        }
+        tag.put("NestedOrbs", nestedTag);
         return tag;
     }
 
@@ -83,7 +102,6 @@ public class CastState {
         s.powerMultiplier = tag.getFloat("Power");
         s.radiusMultiplier = tag.getFloat("Radius");
         s.durationMultiplier = tag.getFloat("Duration");
-        s.costMultiplier = tag.getFloat("CostMult");
         s.spreadOffset = tag.getFloat("Spread");
         s.speedMultiplier = tag.getFloat("Speed");
         s.airBrake = tag.getBoolean("AirBrake");
@@ -94,16 +112,29 @@ public class CastState {
         s.terrainProtect = tag.getBoolean("TerrainProtect");
         s.silkTouch = tag.getBoolean("SilkTouch");
         s.fortuneLevel = tag.getInt("Fortune");
+        s.magnetPickup = tag.getBoolean("MagnetPickup");
         s.allyExempt = tag.getBoolean("AllyExempt");
-        s.bloodPact = tag.getBoolean("BloodPact");
+        s.childTrackMother = tag.getBoolean("ChildTrackMother");
         if (tag.contains("SplitPattern")) s.splitPattern = tag.getString("SplitPattern");
-        s.rawResonanceCost = tag.getFloat("RawCost");
+        s.rawDurabilityCost = tag.getInt("RawCost");
+        s.durabilityMultiplier = tag.contains("DurabilityMult") ? tag.getFloat("DurabilityMult") : 1.0f;
 
         ListTag actives = tag.getList("ActiveRunes", Tag.TAG_STRING);
         for (int i = 0; i < actives.size(); i++) s.activeRunes.add(actives.getString(i));
 
         ListTag drawn = tag.getList("DrawnRunes", Tag.TAG_STRING);
         for (int i = 0; i < drawn.size(); i++) s.drawnRunes.add(drawn.getString(i));
+
+        if (tag.contains("NestedOrbs", Tag.TAG_LIST)) {
+            ListTag nestedTag = tag.getList("NestedOrbs", Tag.TAG_COMPOUND);
+            for (int i = 0; i < nestedTag.size(); i++) {
+                CompoundTag nt = nestedTag.getCompound(i);
+                ItemStack stack = ItemStack.of(nt.getCompound("Stack"));
+                if (!stack.isEmpty()) {
+                    s.nestedOrbs.add(new NestedOrbEntry(nt.getInt("Slot"), stack));
+                }
+            }
+        }
         return s;
     }
 }

@@ -70,7 +70,7 @@ public class OrbBenchMenu extends AbstractContainerMenu {
 
                 @Override
                 public boolean mayPlace(ItemStack stack) {
-                    return isActive() && stack.getItem() instanceof RuneItem;
+                    return isActive() && isValidSocketItem(stack);
                 }
 
                 @Override
@@ -116,6 +116,17 @@ public class OrbBenchMenu extends AbstractContainerMenu {
         return null;
     }
 
+    private boolean isValidSocketItem(ItemStack stack) {
+        if (stack.getItem() instanceof RuneItem) {
+            return true;
+        }
+        if (stack.getItem() instanceof EchoBounceOrbItem childOrb) {
+            OrbStats childStats = childOrb.getOrCreateStats(stack);
+            return childStats.getGridSize() < this.gridSize;
+        }
+        return false;
+    }
+
     private void loadRunesFromOrb(ItemStack stack) {
         syncing = true;
         try {
@@ -126,6 +137,11 @@ public class OrbBenchMenu extends AbstractContainerMenu {
                 OrbStats stats = orbItem.getOrCreateStats(stack);
                 int cap = stats.getCapacity();
                 for (int i = 0; i < cap && i < MAX_RUNE_SLOTS; i++) {
+                    ItemStack nested = stats.getNestedOrbAt(i);
+                    if (!nested.isEmpty()) {
+                        internal.setItem(i, nested.copy());
+                        continue;
+                    }
                     String runeId = stats.getRuneAt(i);
                     if (runeId != null && !runeId.isEmpty() && ModItems.RUNE_ITEMS.containsKey(runeId)) {
                         internal.setItem(i, new ItemStack(ModItems.RUNE_ITEMS.get(runeId).get()));
@@ -147,8 +163,13 @@ public class OrbBenchMenu extends AbstractContainerMenu {
                 ItemStack s = internal.getItem(i);
                 if (s.getItem() instanceof RuneItem runeItem) {
                     stats.setRuneAt(i, runeItem.getDefinition().id());
+                    stats.clearNestedOrbAt(i);
+                } else if (s.getItem() instanceof EchoBounceOrbItem) {
+                    stats.setRuneAt(i, "");
+                    stats.setNestedOrbAt(i, s);
                 } else {
                     stats.setRuneAt(i, "");
+                    stats.clearNestedOrbAt(i);
                 }
             }
             stats.saveToItemStack(orbStack);
@@ -175,7 +196,7 @@ public class OrbBenchMenu extends AbstractContainerMenu {
                 if (!this.moveItemStackTo(stack, MAX_RUNE_SLOTS, this.slots.size(), true)) {
                     return ItemStack.EMPTY;
                 }
-            } else if (stack.getItem() instanceof RuneItem) {
+            } else if (isValidSocketItem(stack)) {
                 if (!this.moveItemStackTo(stack, 0, gridSize * gridSize, false)) {
                     return ItemStack.EMPTY;
                 }

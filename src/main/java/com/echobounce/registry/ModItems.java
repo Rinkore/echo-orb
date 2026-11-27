@@ -21,16 +21,16 @@ public final class ModItems {
             DeferredRegister.create(ForgeRegistries.ITEMS, EchoBounceOrbMod.MOD_ID);
 
     public static final RegistryObject<Item> CONSUMABLE_ORB = ITEMS.register("consumable_echo_orb",
-            () -> new EchoBounceOrbItem(OrbStats.RecoveryMode.NONE, new Item.Properties().stacksTo(16)));
+            () -> new EchoBounceOrbItem(OrbStats.RecoveryMode.NONE, 2, new Item.Properties().stacksTo(16)));
 
     public static final RegistryObject<Item> APPRENTICE_ORB = ITEMS.register("apprentice_echo_orb",
-            () -> new EchoBounceOrbItem(OrbStats.RecoveryMode.DROP, new Item.Properties().stacksTo(1)));
+            () -> new EchoBounceOrbItem(OrbStats.RecoveryMode.NONE, 3, new Item.Properties().stacksTo(1)));
 
     public static final RegistryObject<Item> RESONANT_ORB = ITEMS.register("resonant_echo_orb",
-            () -> new EchoBounceOrbItem(OrbStats.RecoveryMode.RETURN, new Item.Properties().stacksTo(1)));
+            () -> new EchoBounceOrbItem(OrbStats.RecoveryMode.NONE, 4, new Item.Properties().stacksTo(1)));
 
     public static final RegistryObject<Item> VOID_ORB = ITEMS.register("void_echo_orb",
-            () -> new EchoBounceOrbItem(OrbStats.RecoveryMode.TELEPORT, new Item.Properties().stacksTo(1)));
+            () -> new EchoBounceOrbItem(OrbStats.RecoveryMode.NONE, 5, new Item.Properties().stacksTo(1)));
 
     public static final RegistryObject<Item> BLANK_RUNE = ITEMS.register("blank_rune",
             () -> new Item(new Item.Properties().stacksTo(64)));

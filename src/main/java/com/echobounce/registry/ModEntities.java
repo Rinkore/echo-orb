@@ -19,7 +19,7 @@ public final class ModEntities {
             ENTITIES.register("echo_orb",
                     () -> EntityType.Builder.<EchoBounceOrbEntity>of(EchoBounceOrbEntity::new, MobCategory.MISC)
                             .sized(0.35f, 0.35f)
-                            .clientTrackingRange(64)
+                            .clientTrackingRange(8)
                             .updateInterval(2)
                             .build(new ResourceLocation(EchoBounceOrbMod.MOD_ID, "echo_orb").toString()));
 

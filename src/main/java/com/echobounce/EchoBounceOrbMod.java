@@ -1,6 +1,7 @@
 package com.echobounce;
 
 import com.echobounce.config.EchoOrbConfig;
+import com.echobounce.item.EchoBounceOrbItem;
 import com.echobounce.network.ModNetwork;
 import com.echobounce.registry.ModBlocks;
 import com.echobounce.registry.ModCreativeTabs;
@@ -36,6 +37,9 @@ public class EchoBounceOrbMod {
     }
 
     private void commonSetup(FMLCommonSetupEvent event) {
-        event.enqueueWork(ModNetwork::register);
+        event.enqueueWork(() -> {
+            ModNetwork.register();
+            EchoBounceOrbItem.registerDispenserBehaviors();
+        });
     }
 }

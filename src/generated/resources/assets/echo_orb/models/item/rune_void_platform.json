@@ -1,6 +1,6 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "echo_orb:item/rune_active"
+    "layer0": "echo_orb:item/rune_void_platform"
   }
 }

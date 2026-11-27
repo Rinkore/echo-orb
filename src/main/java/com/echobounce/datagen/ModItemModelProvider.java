@@ -25,15 +25,9 @@ public class ModItemModelProvider extends ItemModelProvider {
         basicItem(ModItems.BLANK_RUNE.get());
 
         for (RegistryObject<Item> entry : ModItems.RUNE_ITEMS.values()) {
-            RuneItem rune = (RuneItem) entry.get();
-            String texName = switch (rune.getDefinition().category()) {
-                case MAIN -> "rune_active";
-                case SUPPORT -> "rune_modifier";
-                case MODIFIER -> "rune_trigger";
-                case ECHO -> "rune_multicast";
-            };
-            withExistingParent(entry.getId().getPath(), mcLoc("item/generated"))
-                    .texture("layer0", new ResourceLocation(EchoBounceOrbMod.MOD_ID, "item/" + texName));
+            String path = entry.getId().getPath();
+            withExistingParent(path, mcLoc("item/generated"))
+                    .texture("layer0", new ResourceLocation(EchoBounceOrbMod.MOD_ID, "item/" + path));
         }
     }
 }

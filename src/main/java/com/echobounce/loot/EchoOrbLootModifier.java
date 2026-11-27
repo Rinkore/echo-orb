@@ -52,8 +52,7 @@ public class EchoOrbLootModifier extends LootModifier {
             boolean isTeleport = tier >= 3 && random.nextFloat() < 0.45f;
             Item orbItem = isTeleport ? ModItems.VOID_ORB.get() : ModItems.RESONANT_ORB.get();
             ItemStack stack = new ItemStack(orbItem);
-            OrbStats stats = OrbStats.createRandomTiered(random, tier,
-                    isTeleport ? OrbStats.RecoveryMode.TELEPORT : OrbStats.RecoveryMode.RETURN);
+            OrbStats stats = OrbStats.createRandomTiered(random, tier, OrbStats.RecoveryMode.NONE);
             stats.saveToItemStack(stack);
             generatedLoot.add(stack);
         }

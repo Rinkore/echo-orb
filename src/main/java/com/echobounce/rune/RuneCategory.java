@@ -1,11 +1,16 @@
 package com.echobounce.rune;
 
+import java.util.Locale;
+
 /**
- * Four simplified rune categories for backpack-style orb programming:
+ * Four broad functional roles for backpack-style orb programming:
  * - MAIN: Produces actual world/entity effects.
- * - SUPPORT: Enhances or splits MAIN runes.
+ * - SUPPORT: Enhances or splits adjacent MAIN runes.
  * - MODIFIER: Modifies the orb's physical/resonance/recovery attributes (allows opposite effects).
  * - ECHO: Triggered when an assisted MAIN rune fires.
+ *
+ * <p><b>Role is not a stacking rule.</b> Use {@link RuneStackGroup} for the only
+ * real stacking restriction, and {@link RuneSubcategory} for the finer school label.</p>
  */
 public enum RuneCategory {
     MAIN(0xFF38BDF8, 0x38BDF8),       // Sky Cyan
@@ -27,5 +32,9 @@ public enum RuneCategory {
 
     public int getRgbColor() {
         return rgbColor;
+    }
+
+    public String getTranslationKey() {
+        return "tooltip.echo_orb.rune.category." + name().toLowerCase(Locale.ROOT);
     }
 }

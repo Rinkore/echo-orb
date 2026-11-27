@@ -10,6 +10,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -77,14 +78,46 @@ public final class RuneExecutor {
                 case "mechanical_toggle" -> doMechanicalToggle(level, owner, state, center);
 
                 // Farming
+                // Life & Utility
                 case "vitality_pulse" -> doVitalityPulse(level, owner, state, center);
                 case "area_harvest" -> doAreaHarvest(level, owner, state, center);
-                case "magnet_pickup" -> doMagnetPickup(level, orb, state, pos);
 
                 // Environment & Healing
                 case "sponge_absorb" -> doSpongeAbsorb(level, owner, state, center);
                 case "obsidian_condense" -> doObsidianCondense(level, owner, state, center);
                 case "healing_wave" -> doHealingWave(level, owner, state, pos);
+
+                // Owner homing
+                case "owner_homing" -> doOwnerHoming(orb, owner);
+            }
+        }
+
+        // Magnet pickup acts as SUPPORT only for destructive MAIN runes (harvesting & mining)
+        if (state.magnetPickup && hasDestructiveMain(state)) {
+            doMagnetPickup(level, orb, state, pos);
+        }
+    }
+
+    private static boolean hasDestructiveMain(CastState state) {
+        return state.activeRunes.contains("area_harvest")
+                || state.activeRunes.contains("excavate_3x3")
+                || state.activeRunes.contains("precision_mine");
+    }
+
+    private static void doOwnerHoming(EchoBounceOrbEntity orb, Entity owner) {
+        orb.enableOwnerHoming();
+        Vec3 targetPos = null;
+        if (owner != null && owner.isAlive() && owner.level() == orb.level()) {
+            targetPos = owner.getEyePosition().subtract(0, 0.2, 0);
+        } else if (orb.getSourceBlockPos() != null) {
+            targetPos = Vec3.atCenterOf(orb.getSourceBlockPos());
+        }
+        if (targetPos != null) {
+            Vec3 diff = targetPos.subtract(orb.position());
+            if (diff.lengthSqr() > 0.25) {
+                double speed = Math.max(0.55, orb.getDeltaMovement().length());
+                Vec3 desired = diff.normalize().scale(speed);
+                orb.setDeltaMovement(orb.getDeltaMovement().lerp(desired, 0.55));
             }
         }
     }
@@ -127,18 +160,48 @@ public final class RuneExecutor {
 
     private static void doShockwave(ServerLevel level, EchoBounceOrbEntity orb, Entity owner, CastState state, Vec3 pos) {
         double radius = 4.0 * state.radiusMultiplier;
-        double force = 1.2 * state.powerMultiplier;
+        double splitScale = orb.getSplitGeneration() <= 0 ? 1.0 : Math.pow(0.55, orb.getSplitGeneration());
+        double baseForce = 1.2 * state.powerMultiplier * splitScale;
+        long now = level.getGameTime();
+
         AABB box = new AABB(pos.x - radius, pos.y - radius, pos.z - radius, pos.x + radius, pos.y + radius, pos.z + radius);
         for (Entity e : level.getEntities(orb, box)) {
             if (isAlly(owner, e, state) || isImmuneToOtherOrb(orb, e)) continue;
             Vec3 push = e.position().subtract(pos);
+            double dist = Math.sqrt(push.lengthSqr());
             if (push.lengthSqr() < 0.001) push = new Vec3(0, 1, 0);
-            Vec3 impulse = push.normalize().scale(force).add(0, 0.35 * state.powerMultiplier, 0);
-            e.setDeltaMovement(e.getDeltaMovement().add(impulse));
-            e.hurtMarked = true;
-            if (e instanceof LivingEntity living && !state.allyExempt) {
-                living.hurt(level.damageSources().indirectMagic(orb, owner), 3.0f * state.powerMultiplier);
+
+            // Distance falloff (100% at center -> 50% at radius edge)
+            double falloff = 1.0 - 0.5 * Mth.clamp(dist / Math.max(0.5, radius), 0.0, 1.0);
+
+            // Diminishing returns when multiple shockwaves hit the same entity within 10 ticks
+            var pData = e.getPersistentData();
+            long lastHit = pData.getLong("echo_orb:lastShockwaveTick");
+            int combo = (now - lastHit <= 10L) ? pData.getInt("echo_orb:shockwaveCombo") + 1 : 0;
+            pData.putLong("echo_orb:lastShockwaveTick", now);
+            pData.putInt("echo_orb:shockwaveCombo", Math.min(combo, 8));
+            double comboScale = 1.0 / (1.0 + combo * 1.2);
+
+            double effectiveForce = baseForce * falloff * comboScale;
+            double lift = 0.35 * state.powerMultiplier * splitScale * falloff * comboScale;
+            // Reduce shockwave push on other EchoBounceOrbEntity instances
+            if (e instanceof EchoBounceOrbEntity) {
+                effectiveForce *= 0.25;
+                lift *= 0.25;
             }
+            Vec3 impulse = push.normalize().scale(effectiveForce).add(0, lift, 0);
+
+            Vec3 oldVel = e.getDeltaMovement();
+            Vec3 newVel = oldVel.add(impulse);
+            double horizSq = newVel.x * newVel.x + newVel.z * newVel.z;
+            double maxHoriz = 1.6;
+            if (horizSq > maxHoriz * maxHoriz) {
+                double s = maxHoriz / Math.sqrt(horizSq);
+                newVel = new Vec3(newVel.x * s, newVel.y, newVel.z * s);
+            }
+            double cappedY = Math.min(newVel.y, Math.max(oldVel.y, 0.85));
+            e.setDeltaMovement(newVel.x, cappedY, newVel.z);
+            e.hurtMarked = true;
         }
         level.sendParticles(ParticleTypes.EXPLOSION, pos.x, pos.y, pos.z, 2, 0.2, 0.2, 0.2, 0.0);
         level.playSound(null, pos.x, pos.y, pos.z, SoundEvents.GENERIC_EXPLODE, SoundSource.PLAYERS, 0.6f, 1.4f);

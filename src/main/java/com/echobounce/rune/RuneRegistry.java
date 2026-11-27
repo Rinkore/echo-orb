@@ -1,5 +1,7 @@
 package com.echobounce.rune;
 
+import com.echobounce.rune.RuneDefinition.StackRule;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -8,97 +10,147 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Central registry of all runes across the 4 simplified categories:
- * MAIN (19), SUPPORT (16), MODIFIER (26 with opposite pairs), ECHO (8).
+ * Central registry of all runes.
+ *
+ * <p>Roles (MAIN 19, SUPPORT 14, MODIFIER 24, ECHO 7) describe where and how a rune
+ * acts. Schools are the finer colored taxonomy. Neither roles nor schools restrict
+ * stacking; only {@link RuneStackGroup} does.</p>
  */
 public final class RuneRegistry {
 
     private static final Map<String, RuneDefinition> RUNES = new LinkedHashMap<>();
 
     static {
-        // 1. MAIN RUNES (19) - Produce actual effects (all stackable in grid)
-        register("shockwave", RuneCategory.MAIN, 14.0f, 1, 0, true, true);
-        register("singularity_pull", RuneCategory.MAIN, 18.0f, 2, 0, true, true);
-        register("excavate_3x3", RuneCategory.MAIN, 24.0f, 3, 0, true, true);
-        register("precision_mine", RuneCategory.MAIN, 10.0f, 1, 0, true, true);
-        register("blink_teleport", RuneCategory.MAIN, 22.0f, 2, 0, true, true);
-        register("swap_position", RuneCategory.MAIN, 26.0f, 3, 0, true, true);
-        register("grapple_pull", RuneCategory.MAIN, 16.0f, 2, 0, true, true);
-        register("void_platform", RuneCategory.MAIN, 14.0f, 2, 0, true, true);
-        register("time_slow", RuneCategory.MAIN, 20.0f, 3, 0, true, true);
-        register("glimmer_beacon", RuneCategory.MAIN, 8.0f, 1, 0, true, true);
-        register("echo_radar", RuneCategory.MAIN, 18.0f, 2, 0, true, true);
-        register("redstone_pulse", RuneCategory.MAIN, 10.0f, 1, 0, true, true);
-        register("mechanical_toggle", RuneCategory.MAIN, 8.0f, 1, 0, true, true);
-        register("vitality_pulse", RuneCategory.MAIN, 14.0f, 1, 0, true, true);
-        register("area_harvest", RuneCategory.MAIN, 16.0f, 2, 0, true, true);
-        register("magnet_pickup", RuneCategory.MAIN, 10.0f, 1, 0, true, true);
-        register("sponge_absorb", RuneCategory.MAIN, 15.0f, 2, 0, true, true);
-        register("obsidian_condense", RuneCategory.MAIN, 18.0f, 2, 0, true, true);
-        register("healing_wave", RuneCategory.MAIN, 22.0f, 2, 0, true, true);
+        // 1. MAIN RUNES (19) - Grouped by Subcategory: IMPACT -> MOTION -> TERRAIN -> DEVICE -> LIFE
+        // IMPACT (力场)
+        stackable("shockwave", RuneCategory.MAIN, RuneSubcategory.IMPACT, 2, 1, 0, true);
+        stackable("singularity_pull", RuneCategory.MAIN, RuneSubcategory.IMPACT, 3, 2, 0, true);
+        stackable("time_slow", RuneCategory.MAIN, RuneSubcategory.IMPACT, 3, 3, 0, true);
 
-        // 2. SUPPORT RUNES (16) - Assist MAIN runes
-        register("power_amp", RuneCategory.SUPPORT, 10.0f, 2, 0, false, true);
-        register("area_expand", RuneCategory.SUPPORT, 8.0f, 2, 0, false, true);
-        register("duration_extend", RuneCategory.SUPPORT, 8.0f, 2, 0, false, true);
-        register("resonance_throttle", RuneCategory.SUPPORT, 0.0f, 3, 0, false, true);
-        register("terrain_protect", RuneCategory.SUPPORT, 3.0f, 1, 0, false, false);
-        register("silk_touch", RuneCategory.SUPPORT, 12.0f, 3, 0, false, false);
-        register("fortune_amp", RuneCategory.SUPPORT, 14.0f, 3, 0, false, true);
-        register("ally_exempt", RuneCategory.SUPPORT, 3.0f, 1, 0, false, false);
-        register("double_cast", RuneCategory.SUPPORT, 6.0f, 2, 1, false, true);
-        register("triple_cast", RuneCategory.SUPPORT, 12.0f, 3, 2, false, true);
-        register("quad_cast", RuneCategory.SUPPORT, 18.0f, 4, 3, false, true);
-        register("split_two", RuneCategory.SUPPORT, 12.0f, 2, 0, false, false);
-        register("split_three", RuneCategory.SUPPORT, 18.0f, 3, 0, false, false);
-        register("star_burst", RuneCategory.SUPPORT, 26.0f, 4, 0, false, false);
-        register("cluster_bomb", RuneCategory.SUPPORT, 22.0f, 4, 0, false, false);
-        register("meta_blood_pact", RuneCategory.SUPPORT, 0.0f, 3, 0, false, false);
+        // MOTION (位移)
+        stackable("grapple_pull", RuneCategory.MAIN, RuneSubcategory.MOTION, 2, 2, 0, true);
+        stackable("void_platform", RuneCategory.MAIN, RuneSubcategory.MOTION, 2, 2, 0, true);
+        stackable("owner_homing", RuneCategory.MAIN, RuneSubcategory.MOTION, 1, 2, 0, true);
+        stackable("blink_teleport", RuneCategory.MAIN, RuneSubcategory.MOTION, 4, 2, 0, true);
+        stackable("swap_position", RuneCategory.MAIN, RuneSubcategory.MOTION, 4, 3, 0, true);
 
-        // 3. MODIFIER RUNES (26) - Modify orb attributes (with opposite pairs)
-        register("speed_boost", RuneCategory.MODIFIER, 2.0f, 1, 0, false, true);
-        register("air_brake", RuneCategory.MODIFIER, 2.0f, 1, 0, false, true);
-        register("mod_elasticity_up", RuneCategory.MODIFIER, 2.0f, 1, 0, false, true);
-        register("mod_elasticity_down", RuneCategory.MODIFIER, 0.0f, 1, 0, false, true);
-        register("mod_gravity_up", RuneCategory.MODIFIER, 0.0f, 1, 0, false, true);
-        register("mod_gravity_down", RuneCategory.MODIFIER, 2.0f, 2, 0, false, true);
-        register("mod_bounces_up", RuneCategory.MODIFIER, 2.0f, 2, 0, false, true);
-        register("mod_bounces_down", RuneCategory.MODIFIER, 0.0f, 1, 0, false, true);
-        register("precision_focus", RuneCategory.MODIFIER, 2.0f, 1, 0, false, true);
-        register("mod_scatter", RuneCategory.MODIFIER, 0.0f, 1, 0, false, true);
-        register("mod_hitbox_up", RuneCategory.MODIFIER, 2.0f, 2, 0, false, true);
-        register("mod_hitbox_down", RuneCategory.MODIFIER, 2.0f, 2, 0, false, true);
-        register("mod_resonance_up", RuneCategory.MODIFIER, 0.0f, 2, 0, false, true);
-        register("mod_resonance_down", RuneCategory.MODIFIER, 0.0f, 2, 0, false, true);
-        register("mod_regen_up", RuneCategory.MODIFIER, 0.0f, 2, 0, false, true);
-        register("mod_regen_down", RuneCategory.MODIFIER, 0.0f, 2, 0, false, true);
-        register("mod_fluid_bounce", RuneCategory.MODIFIER, 2.0f, 2, 0, false, false);
-        register("mod_fluid_pass", RuneCategory.MODIFIER, 2.0f, 2, 0, false, false);
-        register("mod_pierce", RuneCategory.MODIFIER, 4.0f, 3, 0, false, false);
-        register("homing", RuneCategory.MODIFIER, 6.0f, 3, 0, false, false);
-        register("ground_hug", RuneCategory.MODIFIER, 4.0f, 2, 0, false, false);
-        register("phase_through", RuneCategory.MODIFIER, 10.0f, 4, 0, false, false);
-        register("brief_hover", RuneCategory.MODIFIER, 4.0f, 2, 0, false, true);
-        register("mod_recovery_return", RuneCategory.MODIFIER, 0.0f, 3, 0, false, false);
-        register("mod_recovery_teleport", RuneCategory.MODIFIER, 0.0f, 4, 0, false, false);
-        register("mod_recovery_drop", RuneCategory.MODIFIER, 0.0f, 1, 0, false, false);
-        register("mod_orb_immune", RuneCategory.MODIFIER, 2.0f, 2, 0, false, false);
+        // TERRAIN (地形)
+        stackable("precision_mine", RuneCategory.MAIN, RuneSubcategory.TERRAIN, 1, 1, 0, true);
+        stackable("sponge_absorb", RuneCategory.MAIN, RuneSubcategory.TERRAIN, 2, 2, 0, true);
+        stackable("obsidian_condense", RuneCategory.MAIN, RuneSubcategory.TERRAIN, 3, 2, 0, true);
+        stackable("excavate_3x3", RuneCategory.MAIN, RuneSubcategory.TERRAIN, 5, 3, 0, true);
 
-        // 4. ECHO RUNES (8) - Triggered when assisted MAIN runes fire
-        register("trigger_on_hit", RuneCategory.ECHO, 4.0f, 2, 0, false, true);
-        register("trigger_timer", RuneCategory.ECHO, 4.0f, 2, 0, false, true);
-        register("trigger_deathrattle", RuneCategory.ECHO, 5.0f, 3, 0, false, true);
-        register("material_sensor", RuneCategory.ECHO, 4.0f, 2, 0, false, true);
-        register("meta_alpha", RuneCategory.ECHO, 10.0f, 4, 0, false, true);
-        register("meta_omega", RuneCategory.ECHO, 10.0f, 4, 0, false, true);
-        register("meta_echo_repeat", RuneCategory.ECHO, 10.0f, 3, 0, false, true);
-        register("meta_branch_res", RuneCategory.ECHO, 2.0f, 3, 0, false, false);
+        // DEVICE (机关)
+        stackable("glimmer_beacon", RuneCategory.MAIN, RuneSubcategory.DEVICE, 1, 1, 0, true);
+        stackable("redstone_pulse", RuneCategory.MAIN, RuneSubcategory.DEVICE, 1, 1, 0, true);
+        stackable("mechanical_toggle", RuneCategory.MAIN, RuneSubcategory.DEVICE, 1, 1, 0, true);
+        stackable("echo_radar", RuneCategory.MAIN, RuneSubcategory.DEVICE, 3, 2, 0, true);
+
+        // LIFE (生命)
+        stackable("vitality_pulse", RuneCategory.MAIN, RuneSubcategory.LIFE, 2, 1, 0, true);
+        stackable("area_harvest", RuneCategory.MAIN, RuneSubcategory.LIFE, 2, 2, 0, true);
+        stackable("healing_wave", RuneCategory.MAIN, RuneSubcategory.LIFE, 4, 2, 0, true);
+
+        // 2. SUPPORT RUNES (16) - Grouped by Subcategory: AMPLIFY -> MULTICAST -> SPLIT -> HARVEST -> WARD
+        // AMPLIFY (增幅)
+        stackable("power_amp", RuneCategory.SUPPORT, RuneSubcategory.AMPLIFY, 1, 2, 0, false);
+        stackable("area_expand", RuneCategory.SUPPORT, RuneSubcategory.AMPLIFY, 1, 2, 0, false);
+        stackable("duration_extend", RuneCategory.SUPPORT, RuneSubcategory.AMPLIFY, 1, 2, 0, false);
+
+        // MULTICAST (连发)
+        stackable("double_cast", RuneCategory.SUPPORT, RuneSubcategory.MULTICAST, 1, 2, 1, false);
+        stackable("triple_cast", RuneCategory.SUPPORT, RuneSubcategory.MULTICAST, 2, 3, 2, false);
+        stackable("quad_cast", RuneCategory.SUPPORT, RuneSubcategory.MULTICAST, 3, 4, 3, false);
+
+        // SPLIT (分裂)
+        exclusive("split_two", RuneCategory.SUPPORT, RuneSubcategory.SPLIT, 2, 2, 0, false, RuneStackGroup.SPLIT);
+        exclusive("split_three", RuneCategory.SUPPORT, RuneSubcategory.SPLIT, 3, 3, 0, false, RuneStackGroup.SPLIT);
+        exclusive("star_burst", RuneCategory.SUPPORT, RuneSubcategory.SPLIT, 3, 4, 0, false, RuneStackGroup.SPLIT);
+        exclusive("cluster_bomb", RuneCategory.SUPPORT, RuneSubcategory.SPLIT, 3, 4, 0, false, RuneStackGroup.SPLIT);
+        unique("child_track_mother", RuneCategory.SUPPORT, RuneSubcategory.SPLIT, 1, 2, 0, false);
+
+        // HARVEST (采掘)
+        unique("magnet_pickup", RuneCategory.SUPPORT, RuneSubcategory.HARVEST, 1, 1, 0, false);
+        unique("silk_touch", RuneCategory.SUPPORT, RuneSubcategory.HARVEST, 2, 3, 0, false);
+        stackable("fortune_amp", RuneCategory.SUPPORT, RuneSubcategory.HARVEST, 2, 3, 0, false);
+
+        // WARD (守护)
+        unique("terrain_protect", RuneCategory.SUPPORT, RuneSubcategory.WARD, 0, 1, 0, false);
+        unique("ally_exempt", RuneCategory.SUPPORT, RuneSubcategory.WARD, 0, 1, 0, false);
+
+        // 3. MODIFIER RUNES (25) - Grouped by Subcategory: KINETIC -> PHASE -> RECOVERY -> WARD
+        // KINETIC (物理)
+        stackable("speed_boost", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 1, 0, false);
+        stackable("air_brake", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 1, 0, false);
+        stackable("mod_elasticity_up", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 1, 0, false);
+        stackable("mod_elasticity_down", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 1, 0, false);
+        stackable("mod_gravity_up", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 1, 0, false);
+        stackable("mod_gravity_down", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 2, 0, false);
+        stackable("mod_bounces_up", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 1, 0, false);
+        stackable("mod_bounces_down", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 1, 0, false);
+        stackable("precision_focus", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 1, 0, false);
+        stackable("mod_scatter", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 1, 0, false);
+        stackable("mod_hitbox_up", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 2, 0, false);
+        stackable("mod_hitbox_down", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 2, 0, false);
+        unique("ground_hug", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 2, 0, false);
+        stackable("brief_hover", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 2, 0, false);
+        unique("homing", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 3, 0, false);
+        unique("mod_child_split", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 3, 0, false);
+
+        // PHASE (相位)
+        exclusive("mod_fluid_bounce", RuneCategory.MODIFIER, RuneSubcategory.PHASE, 0, 2, 0, false, RuneStackGroup.FLUID);
+        exclusive("mod_fluid_pass", RuneCategory.MODIFIER, RuneSubcategory.PHASE, 0, 2, 0, false, RuneStackGroup.FLUID);
+        unique("mod_pierce", RuneCategory.MODIFIER, RuneSubcategory.PHASE, 0, 3, 0, false);
+        unique("phase_through", RuneCategory.MODIFIER, RuneSubcategory.PHASE, 0, 4, 0, false);
+
+        // RECOVERY (回收)
+        exclusive("mod_recovery_drop", RuneCategory.MODIFIER, RuneSubcategory.RECOVERY, 0, 1, 0, false, RuneStackGroup.RECOVERY);
+        exclusive("mod_recovery_destroy", RuneCategory.MODIFIER, RuneSubcategory.RECOVERY, 0, 2, 0, false, RuneStackGroup.RECOVERY);
+        exclusive("mod_recovery_return", RuneCategory.MODIFIER, RuneSubcategory.RECOVERY, 0, 3, 0, false, RuneStackGroup.RECOVERY);
+        exclusive("mod_recovery_teleport", RuneCategory.MODIFIER, RuneSubcategory.RECOVERY, 0, 4, 0, false, RuneStackGroup.RECOVERY);
+
+        // WARD (守护)
+        unique("mod_orb_immune", RuneCategory.MODIFIER, RuneSubcategory.WARD, 0, 2, 0, false);
+
+        // 4. ECHO RUNES (7) - Grouped by Subcategory: TRIGGER -> META
+        // TRIGGER (触发)
+        stackable("trigger_on_hit", RuneCategory.ECHO, RuneSubcategory.TRIGGER, 1, 2, 0, false);
+        stackable("trigger_timer", RuneCategory.ECHO, RuneSubcategory.TRIGGER, 1, 2, 0, false);
+        stackable("material_sensor", RuneCategory.ECHO, RuneSubcategory.TRIGGER, 1, 2, 0, false);
+        stackable("trigger_deathrattle", RuneCategory.ECHO, RuneSubcategory.TRIGGER, 2, 3, 0, false);
+
+        // META (元编程)
+        stackable("meta_echo_repeat", RuneCategory.ECHO, RuneSubcategory.META, 2, 3, 0, false);
+        stackable("meta_alpha", RuneCategory.ECHO, RuneSubcategory.META, 3, 4, 0, false);
+        stackable("meta_omega", RuneCategory.ECHO, RuneSubcategory.META, 3, 4, 0, false);
     }
 
     private RuneRegistry() {}
 
-    private static void register(String id, RuneCategory category, float cost, int tier, int extraDraws, boolean consumesSlot, boolean stackable) {
-        RUNES.put(id, new RuneDefinition(id, category, cost, tier, extraDraws, consumesSlot, stackable));
+    private static void stackable(String id, RuneCategory category, RuneSubcategory school,
+                                  int cost, int tier, int extraDraws, boolean consumesSlot) {
+        register(id, category, school, cost, tier, extraDraws, consumesSlot,
+                StackRule.STACKABLE, RuneStackGroup.NONE);
+    }
+
+    private static void unique(String id, RuneCategory category, RuneSubcategory school,
+                               int cost, int tier, int extraDraws, boolean consumesSlot) {
+        register(id, category, school, cost, tier, extraDraws, consumesSlot,
+                StackRule.UNIQUE_BY_NAME, RuneStackGroup.NONE);
+    }
+
+    private static void exclusive(String id, RuneCategory category, RuneSubcategory school,
+                                  int cost, int tier, int extraDraws, boolean consumesSlot,
+                                  RuneStackGroup stackGroup) {
+        register(id, category, school, cost, tier, extraDraws, consumesSlot,
+                StackRule.UNIQUE_BY_TYPE, stackGroup);
+    }
+
+    private static void register(String id, RuneCategory category, RuneSubcategory school,
+                                 int cost, int tier, int extraDraws, boolean consumesSlot,
+                                 StackRule stackRule, RuneStackGroup stackGroup) {
+        RUNES.put(id, new RuneDefinition(id, category, school, cost, tier, extraDraws,
+                consumesSlot, stackRule, stackGroup));
     }
 
     public static RuneDefinition get(String id) {
