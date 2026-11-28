@@ -5,6 +5,7 @@ import com.echobounce.rune.RuneCategory;
 import com.echobounce.rune.RuneDefinition;
 import com.echobounce.rune.RuneDefinition.StackRule;
 import com.echobounce.rune.RuneRegistry;
+import com.echobounce.rune.RuneStackGroup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -13,6 +14,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 
 /**
@@ -33,16 +35,19 @@ public class OrbDeckEngine {
         }
     }
 
-    public static class BounceResult {
-        public CastState immediateCast;
-        public boolean wrapped;
-        public boolean skippedWrapDelay;
-        public int wrapDelayRemaining;
-        public boolean forceReshuffle;
+    private record Trigger(String id, CastState payload) {}
+
+    public static final class BounceResult {
+        private final CastState immediateCast = new CastState();
+        private final List<Trigger> triggers = new ArrayList<>();
+
+        public CastState immediateCast() { return immediateCast; }
     }
 
-    private record MainNode(String id, int row, int col, int slotIndex, ItemStack nestedOrb,
-                            List<String> adjacentSupports, List<String> adjacentEchoes) {}
+    private record SupportRune(int slotIndex, RuneDefinition definition) {}
+
+    private record MainNode(String id, int slotIndex, ItemStack nestedOrb,
+                            List<SupportRune> adjacentSupports, List<String> adjacentEchoes) {}
 
     private final List<MainNode> mainNodes = new ArrayList<>();
     private final List<String> modifierRunes = new ArrayList<>();
@@ -51,7 +56,6 @@ public class OrbDeckEngine {
     private final List<PendingTimerCast> pendingTimers = new ArrayList<>();
     private final List<CastState> deathrattles = new ArrayList<>();
     private final List<CastState> onHitTriggers = new ArrayList<>();
-    private final List<CastState> materialTriggers = new ArrayList<>();
 
     public void initFromStats(OrbStats stats, RandomSource random) {
         initFromStats(stats, random, true);
@@ -63,7 +67,6 @@ public class OrbDeckEngine {
         pendingTimers.clear();
         deathrattles.clear();
         onHitTriggers.clear();
-        materialTriggers.clear();
         mainCursor = 0;
 
         int n = stats.getGridSize();
@@ -74,51 +77,15 @@ public class OrbDeckEngine {
             addModifierRune(modifierRunes, id);
         }
 
-        // Collect AlwaysCast MAIN / MODIFIER runes
-        for (String ac : stats.getAlwaysCast()) {
-            RuneDefinition def = RuneRegistry.get(ac);
-            if (def != null && def.category() == RuneCategory.MAIN) {
-                mainNodes.add(new MainNode(ac, -1, -1, -1, ItemStack.EMPTY, List.of(), List.of()));
-            } else {
-                addModifierRune(modifierRunes, ac);
-            }
-        }
-
-        // Collect MAIN runes (and nested lower-tier Echo Orbs) in N x N grid along with 3x3 adjacent SUPPORT and ECHO runes
-        for (int idx = 0; idx < n * n; idx++) {
-            ItemStack nested = stats.getNestedOrbAt(idx);
-            boolean isNestedOrb = !nested.isEmpty();
-            String id = idx < grid.size() ? grid.get(idx) : "";
-            if (!isNestedOrb) {
-                RuneDefinition def = RuneRegistry.get(id);
-                if (def == null || def.category() != RuneCategory.MAIN) continue;
-            }
-
-            int r = idx / n;
-            int c = idx % n;
-            List<String> adjSup = new ArrayList<>();
-            List<String> adjEcho = new ArrayList<>();
-
-            for (int dr = -1; dr <= 1; dr++) {
-                for (int dc = -1; dc <= 1; dc++) {
-                    if (dr == 0 && dc == 0) continue;
-                    int nr = r + dr;
-                    int nc = c + dc;
-                    if (nr < 0 || nr >= n || nc < 0 || nc >= n) continue;
-                    int nIdx = nr * n + nc;
-                    if (nIdx >= grid.size()) continue;
-                    String nId = grid.get(nIdx);
-                    RuneDefinition nDef = RuneRegistry.get(nId);
-                    if (nDef == null) continue;
-                    if (nDef.category() == RuneCategory.SUPPORT) {
-                        addWithStackRule(adjSup, nId, RuneCategory.SUPPORT);
-                    } else if (nDef.category() == RuneCategory.ECHO) {
-                        adjEcho.add(nId);
-                    }
-                }
-            }
-            mainNodes.add(new MainNode(isNestedOrb ? "__nested_orb__" : id, r, c, idx,
-                    isNestedOrb ? nested.copy() : ItemStack.EMPTY, adjSup, adjEcho));
+        var topology = GridTopologyAnalyzer.analyze(n, grid, idx -> !stats.getNestedOrbAt(idx).isEmpty());
+        for (var node : topology.nodes()) {
+            ItemStack nested = node.nested() ? stats.getNestedOrbAt(node.slotIndex()).copy() : ItemStack.EMPTY;
+            List<SupportRune> supports = node.edges().stream()
+                    .filter(edge -> edge.type() == GridTopologyAnalyzer.LinkType.SUPPORT
+                            || edge.type() == GridTopologyAnalyzer.LinkType.DIRECTIONAL)
+                    .map(edge -> new SupportRune(edge.fromSlot(), RuneRegistry.get(grid.get(edge.fromSlot()))))
+                    .toList();
+            mainNodes.add(new MainNode(node.id(), node.slotIndex(), nested, supports, node.echoes()));
         }
 
         if (applyModifiers) {
@@ -139,7 +106,7 @@ public class OrbDeckEngine {
 
     private static void addWithStackRule(List<String> target, String id, RuneCategory expectedCategory) {
         RuneDefinition def = RuneRegistry.get(id);
-        if (def == null || def.category() != expectedCategory) {
+        if (!RuneRegistry.isEnabled(id) || def.category() != expectedCategory) {
             return;
         }
         if (def.stackRule() == StackRule.UNIQUE_BY_NAME && target.contains(id)) {
@@ -185,19 +152,17 @@ public class OrbDeckEngine {
                 case "mod_recovery_teleport" -> stats.setRecoveryMode(OrbStats.RecoveryMode.TELEPORT);
                 case "mod_recovery_drop" -> stats.setRecoveryMode(OrbStats.RecoveryMode.DROP);
                 case "mod_recovery_destroy" -> stats.setRecoveryMode(OrbStats.RecoveryMode.DESTROY);
+                case "mod_recovery_tether" -> stats.setRecoveryMode(OrbStats.RecoveryMode.TETHER);
             }
         }
         stats.setHitboxSize((stats.getHitboxSize() + hitboxAdd) * hitboxScale);
     }
 
-    public BounceResult drawBounceBlock(OrbStats stats, RandomSource random) {
-        return drawBounceBlock(stats, random, false);
-    }
-
-    public BounceResult drawBounceBlock(OrbStats stats, RandomSource random, boolean isChildOrb) {
+    public BounceResult drawBounceBlock(OrbStats stats, OrbRuntimeContext context, boolean isChildOrb) {
         BounceResult result = new BounceResult();
-        CastState state = new CastState();
+        CastState state = result.immediateCast();
 
+        state.oreOnly = hasModifier("mod_ore_filter");
         boolean allowChildSplit = hasModifier("mod_child_split");
         // Ballistic MODIFIER flags active on bounce (no secondary speed_boost acceleration)
         for (String mod : modifierRunes) {
@@ -213,91 +178,122 @@ public class OrbDeckEngine {
             }
         }
 
+        if (mainNodes.isEmpty()) return result;
         boolean allowSplit = !isChildOrb || allowChildSplit;
-        if (!mainNodes.isEmpty()) {
-            if (mainCursor >= mainNodes.size()) {
-                mainCursor = 0;
-                result.wrapped = true;
-            }
-            MainNode node = mainNodes.get(mainCursor++);
-            applyMainNode(node, state, allowSplit);
+        int size = mainNodes.size();
+        mainCursor %= size;
+        int draws = 1;
+        BitSet usedMulticastSlots = new BitSet();
+        int conditionalSkips = 0;
+        // Set caps once for the whole draw; ordinary amplifiers must never lower a raised cap.
+        for (int draw = 0; draw < draws; draw++) {
+            MainNode node = mainNodes.get(mainCursor);
+            mainCursor = (mainCursor + 1) % size;
+            int counters = (int) node.adjacentEchoes().stream().filter("echo_counter"::equals).count();
+            if ((counters > 0 && context.bounceCount() % (2 + counters) != 0)
+                    || (node.adjacentEchoes().contains("echo_threshold") && context.currentSpeed() < 1.0)) continue;
 
-            // Adjacent double/triple/quad cast triggers extra MAIN nodes
-            int extraCasts = 0;
-            for (String sup : node.adjacentSupports()) {
-                if ("double_cast".equals(sup)) extraCasts += 1;
-                else if ("triple_cast".equals(sup)) extraCasts += 2;
-                else if ("quad_cast".equals(sup)) extraCasts += 3;
+            if (!node.nestedOrb().isEmpty()) {
+                state.nestedOrbs.add(new CastState.NestedOrbEntry(node.slotIndex(), node.nestedOrb().copy()));
+            } else {
+                addMain(state, node.id());
             }
-            int maxExtra = Math.min(extraCasts, Math.max(0, mainNodes.size() - 1));
-            for (int i = 0; i < maxExtra; i++) {
-                if (mainCursor >= mainNodes.size()) mainCursor = 0;
-                applyMainNode(mainNodes.get(mainCursor++), state, allowSplit);
+
+            for (SupportRune support : node.adjacentSupports()) {
+                RuneDefinition def = support.definition();
+                if (def.extraDraws() > 0) {
+                    // A drawn MAIN can extend the chain, but the same physical rune contributes
+                    // only once per bounce, even when shared by several MAINs or relays.
+                    if (draws >= size || usedMulticastSlots.get(support.slotIndex())) continue;
+                    usedMulticastSlots.set(support.slotIndex());
+                    draws = Math.min(size, draws + def.extraDraws());
+                }
+                if (def.stackGroup() == RuneStackGroup.SPLIT && !allowSplit) continue;
+                countRune(state, def);
+                switch (def.id()) {
+                    case "power_amp" -> state.powerMultiplier += 0.35f;
+                    case "support_dir_up", "support_dir_down", "support_dir_left", "support_dir_right" ->
+                            state.powerMultiplier += 0.70f;
+                    case "area_expand" -> state.radiusMultiplier += 0.25f;
+                    case "duration_extend" -> state.durationMultiplier = Math.min(3.0f, state.durationMultiplier + 0.35f);
+                    case "support_overload_core" -> {
+                        state.overloadCore = true;
+                        state.powerMultiplier += 1.0f;
+                        state.radiusMultiplier += 0.8f;
+                        state.flatExtraCost += Math.round(stats.getMaxDurability() / 10.0f);
+                    }
+                    case "terrain_protect" -> state.terrainProtect = true;
+                    case "silk_touch" -> state.silkTouch = true;
+                    case "fortune_amp" -> state.fortuneLevel = Math.min(3, state.fortuneLevel + 2);
+                    case "magnet_pickup" -> state.magnetPickup = true;
+                    case "ally_exempt" -> state.allyExempt = true;
+                    case "child_track_mother" -> state.childTrackMother = true;
+                    case "split_two" -> state.splitPattern = "TWO";
+                    case "split_three" -> state.splitPattern = "THREE";
+                    case "star_burst" -> state.splitPattern = "STAR";
+                    case "cluster_bomb" -> state.splitPattern = "CLUSTER";
+                }
+            }
+
+            for (String id : node.adjacentEchoes()) {
+                if ("echo_cond_skip".equals(id) && !context.shouldSkipNext()) continue;
+                MainNode echoed = switch (id) {
+                    case "meta_echo_repeat", "trigger_timer", "trigger_on_hit", "trigger_deathrattle" -> node;
+                    case "meta_alpha" -> mainNodes.get(0);
+                    case "meta_omega" -> mainNodes.get(size - 1);
+                    default -> null;
+                };
+                // Legacy echo payloads execute rune IDs, not additional nested orb launches.
+                if (echoed != null && !echoed.nestedOrb().isEmpty()) continue;
+                countRune(state, RuneRegistry.get(id));
+                switch (id) {
+                    case "echo_cond_skip" -> conditionalSkips++;
+                    case "meta_echo_repeat", "meta_alpha", "meta_omega" -> {
+                        // The echo pays its own base cost, but its extra execution contributes to overload.
+                        state.activeRunes.add(echoed.id());
+                        state.participatingRunes++;
+                    }
+                    case "trigger_on_hit", "trigger_timer", "trigger_deathrattle" ->
+                            result.triggers.add(new Trigger(id, copyPayloadForMains(state, List.of(node.id()))));
+                }
             }
         }
-
-        result.immediateCast = state;
+        mainCursor = (mainCursor + conditionalSkips) % size;
+        state.powerMultiplier = Math.min(state.overloadCore ? 4.0f : 3.0f, state.powerMultiplier);
+        state.radiusMultiplier = Math.min(state.overloadCore ? 3.3f : 2.5f, state.radiusMultiplier);
         return result;
     }
 
-    private void applyMainNode(MainNode node, CastState state, boolean allowSplit) {
-        if (!node.nestedOrb().isEmpty()) {
-            state.nestedOrbs.add(new CastState.NestedOrbEntry(node.slotIndex(), node.nestedOrb().copy()));
-        } else {
-            RuneDefinition mainDef = RuneRegistry.get(node.id());
-            if (mainDef != null) state.rawDurabilityCost += mainDef.durabilityCost();
-            state.activeRunes.add(node.id());
-        }
+    private static void addMain(CastState state, String id) {
+        countRune(state, RuneRegistry.get(id));
+        state.activeRunes.add(id);
+    }
 
-        for (String sup : node.adjacentSupports()) {
-            boolean isSplitSupport = "split_two".equals(sup) || "split_three".equals(sup)
-                    || "star_burst".equals(sup) || "cluster_bomb".equals(sup);
-            if (isSplitSupport && !allowSplit) {
-                continue;
-            }
-            RuneDefinition def = RuneRegistry.get(sup);
-            if (def != null) state.rawDurabilityCost += def.durabilityCost();
-            switch (sup) {
-                case "power_amp" -> state.powerMultiplier = Math.min(3.0f, state.powerMultiplier + 0.35f);
-                case "area_expand" -> state.radiusMultiplier = Math.min(2.5f, state.radiusMultiplier + 0.25f);
-                case "duration_extend" -> state.durationMultiplier = Math.min(3.0f, state.durationMultiplier + 0.35f);
-                case "terrain_protect" -> state.terrainProtect = true;
-                case "silk_touch" -> state.silkTouch = true;
-                case "fortune_amp" -> state.fortuneLevel = Math.min(3, state.fortuneLevel + 2);
-                case "magnet_pickup" -> state.magnetPickup = true;
-                case "ally_exempt" -> state.allyExempt = true;
-                case "child_track_mother" -> state.childTrackMother = true;
-                case "split_two" -> state.splitPattern = "TWO";
-                case "split_three" -> state.splitPattern = "THREE";
-                case "star_burst" -> state.splitPattern = "STAR";
-                case "cluster_bomb" -> state.splitPattern = "CLUSTER";
-            }
-        }
+    private static void countRune(CastState state, RuneDefinition definition) {
+        state.rawDurabilityCost += definition.durabilityCost();
+        state.participatingRunes++;
+    }
 
-        List<String> singleMain = List.of(node.id());
-        for (String echo : node.adjacentEchoes()) {
-            RuneDefinition def = RuneRegistry.get(echo);
-            if (def != null) state.rawDurabilityCost += def.durabilityCost();
-            switch (echo) {
-                case "meta_echo_repeat" -> state.activeRunes.add(node.id());
-                case "meta_alpha" -> state.activeRunes.add(mainNodes.get(0).id());
-                case "meta_omega" -> state.activeRunes.add(mainNodes.get(mainNodes.size() - 1).id());
-                case "trigger_on_hit" -> onHitTriggers.add(copyPayloadForMains(state, singleMain));
+    /** Do not arm delayed effects until the cast has paid its durability. */
+    public void commitTriggers(BounceResult result) {
+        for (Trigger trigger : result.triggers) {
+            CastState payload = trigger.payload();
+            switch (trigger.id()) {
+                case "trigger_on_hit" -> onHitTriggers.add(payload);
                 case "trigger_timer" -> pendingTimers.add(new PendingTimerCast(
-                        Math.max(10, Math.round(20 * state.durationMultiplier)),
-                        copyPayloadForMains(state, singleMain)));
-                case "trigger_deathrattle" -> deathrattles.add(copyPayloadForMains(state, singleMain));
-                case "material_sensor" -> materialTriggers.add(copyPayloadForMains(state, singleMain));
+                        Math.max(10, Math.round(20 * payload.durationMultiplier)), payload));
+                case "trigger_deathrattle" -> deathrattles.add(payload);
             }
         }
     }
 
     private static CastState copyPayloadForMains(CastState parent, List<String> mains) {
         CastState payload = new CastState();
-        payload.powerMultiplier = parent.powerMultiplier;
-        payload.radiusMultiplier = parent.radiusMultiplier;
+        payload.powerMultiplier = Math.min(parent.overloadCore ? 4.0f : 3.0f, parent.powerMultiplier);
+        payload.radiusMultiplier = Math.min(parent.overloadCore ? 3.3f : 2.5f, parent.radiusMultiplier);
         payload.durationMultiplier = parent.durationMultiplier;
         payload.terrainProtect = parent.terrainProtect;
+        payload.oreOnly = parent.oreOnly;
         payload.silkTouch = parent.silkTouch;
         payload.fortuneLevel = parent.fortuneLevel;
         payload.magnetPickup = parent.magnetPickup;
@@ -332,7 +328,6 @@ public class OrbDeckEngine {
     public List<PendingTimerCast> getPendingTimers() { return pendingTimers; }
     public List<CastState> getDeathrattles() { return deathrattles; }
     public List<CastState> getOnHitTriggers() { return onHitTriggers; }
-    public List<CastState> getMaterialTriggers() { return materialTriggers; }
 
     public boolean hasModifier(String id) {
         return modifierRunes.contains(id);
@@ -344,12 +339,11 @@ public class OrbDeckEngine {
         tag.put("PendingTimers", writeTimers());
         tag.put("Deathrattles", writeCastList(deathrattles));
         tag.put("OnHitTriggers", writeCastList(onHitTriggers));
-        tag.put("MaterialTriggers", writeCastList(materialTriggers));
         return tag;
     }
 
     public void load(CompoundTag tag) {
-        mainCursor = tag.getInt("MainCursor");
+        setMainCursor(tag.getInt("MainCursor"));
         pendingTimers.clear();
         ListTag timers = tag.getList("PendingTimers", Tag.TAG_COMPOUND);
         for (int i = 0; i < timers.size(); i++) {
@@ -358,7 +352,6 @@ public class OrbDeckEngine {
         }
         readCastList(tag.getList("Deathrattles", Tag.TAG_COMPOUND), deathrattles);
         readCastList(tag.getList("OnHitTriggers", Tag.TAG_COMPOUND), onHitTriggers);
-        readCastList(tag.getList("MaterialTriggers", Tag.TAG_COMPOUND), materialTriggers);
     }
 
     private ListTag writeTimers() {

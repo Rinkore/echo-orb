@@ -5,7 +5,7 @@ import com.echobounce.item.EchoBounceOrbItem;
 import com.echobounce.item.RuneItem;
 import com.echobounce.registry.ModItems;
 import com.echobounce.registry.ModMenus;
-import net.minecraft.core.BlockPos;
+import com.echobounce.safety.OrbTethers;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.SimpleContainer;
@@ -31,13 +31,10 @@ public class OrbBenchMenu extends AbstractContainerMenu {
     private boolean syncing = false;
 
     public OrbBenchMenu(int id, Inventory playerInv, FriendlyByteBuf buf) {
-        this(id, playerInv,
-                buf.readBoolean() && false,
-                buf.readBoolean() ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND,
-                buf.readBlockPos());
+        this(id, playerInv, buf.readBoolean() ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND);
     }
 
-    public OrbBenchMenu(int id, Inventory playerInv, boolean unused, InteractionHand portableHand, BlockPos unusedPos) {
+    public OrbBenchMenu(int id, Inventory playerInv, InteractionHand portableHand) {
         super(ModMenus.ORB_BENCH_MENU.get(), id);
         this.portableHand = portableHand;
         this.player = playerInv.player;
@@ -120,6 +117,7 @@ public class OrbBenchMenu extends AbstractContainerMenu {
         if (stack.getItem() instanceof RuneItem) {
             return true;
         }
+        if (OrbTethers.isLocked(stack)) return false;
         if (stack.getItem() instanceof EchoBounceOrbItem childOrb) {
             OrbStats childStats = childOrb.getOrCreateStats(stack);
             return childStats.getGridSize() < this.gridSize;

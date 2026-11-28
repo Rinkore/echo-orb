@@ -1,0 +1,13 @@
+{
+  "values": [
+    "echo_orb:rune_trigger_on_hit",
+    "echo_orb:rune_trigger_timer",
+    "echo_orb:rune_trigger_deathrattle",
+    "echo_orb:rune_echo_counter",
+    "echo_orb:rune_echo_threshold",
+    "echo_orb:rune_echo_cond_skip",
+    "echo_orb:rune_meta_echo_repeat",
+    "echo_orb:rune_meta_alpha",
+    "echo_orb:rune_meta_omega"
+  ]
+}

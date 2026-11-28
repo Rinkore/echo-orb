@@ -1,0 +1,9 @@
+{
+  "values": [
+    "echo_orb:rune_grapple_pull",
+    "echo_orb:rune_void_platform",
+    "echo_orb:rune_owner_homing",
+    "echo_orb:rune_blink_teleport",
+    "echo_orb:rune_swap_position"
+  ]
+}

@@ -8,17 +8,19 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Central registry of all runes.
  *
- * <p>Roles (MAIN 19, SUPPORT 14, MODIFIER 24, ECHO 7) describe where and how a rune
+ * <p>Roles (MAIN, SUPPORT, MODIFIER, ECHO) describe where and how a rune
  * acts. Schools are the finer colored taxonomy. Neither roles nor schools restrict
  * stacking; only {@link RuneStackGroup} does.</p>
  */
 public final class RuneRegistry {
 
     private static final Map<String, RuneDefinition> RUNES = new LinkedHashMap<>();
+    private static final Set<String> DISABLED = Set.of("material_sensor");
 
     static {
         // 1. MAIN RUNES (19) - Grouped by Subcategory: IMPACT -> MOTION -> TERRAIN -> DEVICE -> LIFE
@@ -43,6 +45,8 @@ public final class RuneRegistry {
         // DEVICE (机关)
         stackable("glimmer_beacon", RuneCategory.MAIN, RuneSubcategory.DEVICE, 1, 1, 0, true);
         stackable("redstone_pulse", RuneCategory.MAIN, RuneSubcategory.DEVICE, 1, 1, 0, true);
+        stackable("redstone_entity_counter", RuneCategory.MAIN, RuneSubcategory.DEVICE, 2, 2, 0, true);
+        stackable("redstone_signal_sampler", RuneCategory.MAIN, RuneSubcategory.DEVICE, 1, 1, 0, true);
         stackable("mechanical_toggle", RuneCategory.MAIN, RuneSubcategory.DEVICE, 1, 1, 0, true);
         stackable("echo_radar", RuneCategory.MAIN, RuneSubcategory.DEVICE, 3, 2, 0, true);
 
@@ -56,6 +60,12 @@ public final class RuneRegistry {
         stackable("power_amp", RuneCategory.SUPPORT, RuneSubcategory.AMPLIFY, 1, 2, 0, false);
         stackable("area_expand", RuneCategory.SUPPORT, RuneSubcategory.AMPLIFY, 1, 2, 0, false);
         stackable("duration_extend", RuneCategory.SUPPORT, RuneSubcategory.AMPLIFY, 1, 2, 0, false);
+        stackable("support_relay", RuneCategory.SUPPORT, RuneSubcategory.AMPLIFY, 0, 2, 0, false);
+        stackable("support_insulator", RuneCategory.SUPPORT, RuneSubcategory.WARD, 0, 1, 0, false);
+        for (String direction : List.of("up", "down", "left", "right")) {
+            stackable("support_dir_" + direction, RuneCategory.SUPPORT, RuneSubcategory.AMPLIFY, 1, 2, 0, false);
+        }
+        unique("support_overload_core", RuneCategory.SUPPORT, RuneSubcategory.AMPLIFY, 0, 4, 0, false);
 
         // MULTICAST (连发)
         stackable("double_cast", RuneCategory.SUPPORT, RuneSubcategory.MULTICAST, 1, 2, 1, false);
@@ -94,7 +104,8 @@ public final class RuneRegistry {
         stackable("mod_hitbox_down", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 2, 0, false);
         unique("ground_hug", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 2, 0, false);
         stackable("brief_hover", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 2, 0, false);
-        unique("homing", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 3, 0, false);
+        exclusive("homing", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 3, 0, false, RuneStackGroup.TRACKING);
+        exclusive("mod_impact_lock", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 3, 0, false, RuneStackGroup.TRACKING);
         unique("mod_child_split", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 3, 0, false);
 
         // PHASE (相位)
@@ -109,7 +120,10 @@ public final class RuneRegistry {
         exclusive("mod_recovery_return", RuneCategory.MODIFIER, RuneSubcategory.RECOVERY, 0, 3, 0, false, RuneStackGroup.RECOVERY);
         exclusive("mod_recovery_teleport", RuneCategory.MODIFIER, RuneSubcategory.RECOVERY, 0, 4, 0, false, RuneStackGroup.RECOVERY);
 
+        exclusive("mod_recovery_tether", RuneCategory.MODIFIER, RuneSubcategory.RECOVERY, 0, 3, 0, false, RuneStackGroup.RECOVERY);
+
         // WARD (守护)
+        unique("mod_ore_filter", RuneCategory.MODIFIER, RuneSubcategory.WARD, 0, 2, 0, false);
         unique("mod_orb_immune", RuneCategory.MODIFIER, RuneSubcategory.WARD, 0, 2, 0, false);
 
         // 4. ECHO RUNES (7) - Grouped by Subcategory: TRIGGER -> META
@@ -118,6 +132,10 @@ public final class RuneRegistry {
         stackable("trigger_timer", RuneCategory.ECHO, RuneSubcategory.TRIGGER, 1, 2, 0, false);
         stackable("material_sensor", RuneCategory.ECHO, RuneSubcategory.TRIGGER, 1, 2, 0, false);
         stackable("trigger_deathrattle", RuneCategory.ECHO, RuneSubcategory.TRIGGER, 2, 3, 0, false);
+
+        stackable("echo_counter", RuneCategory.ECHO, RuneSubcategory.META, 0, 2, 0, false);
+        unique("echo_threshold", RuneCategory.ECHO, RuneSubcategory.META, 0, 2, 0, false);
+        unique("echo_cond_skip", RuneCategory.ECHO, RuneSubcategory.META, 1, 3, 0, false);
 
         // META (元编程)
         stackable("meta_echo_repeat", RuneCategory.ECHO, RuneSubcategory.META, 2, 3, 0, false);
@@ -161,6 +179,10 @@ public final class RuneRegistry {
         return id != null && RUNES.containsKey(id);
     }
 
+    public static boolean isEnabled(String id) {
+        return exists(id) && !DISABLED.contains(id);
+    }
+
     public static Collection<RuneDefinition> getAll() {
         return Collections.unmodifiableCollection(RUNES.values());
     }
@@ -172,7 +194,7 @@ public final class RuneRegistry {
     public static List<String> getRuneIdsByMaxTier(int maxTier) {
         List<String> result = new ArrayList<>();
         for (RuneDefinition def : RUNES.values()) {
-            if (def.tier() <= maxTier) {
+            if (isEnabled(def.id()) && def.tier() <= maxTier) {
                 result.add(def.id());
             }
         }
@@ -182,7 +204,7 @@ public final class RuneRegistry {
     public static List<String> getRuneIdsByTierRange(int minTier, int maxTier) {
         List<String> result = new ArrayList<>();
         for (RuneDefinition def : RUNES.values()) {
-            if (def.tier() >= minTier && def.tier() <= maxTier) {
+            if (isEnabled(def.id()) && def.tier() >= minTier && def.tier() <= maxTier) {
                 result.add(def.id());
             }
         }

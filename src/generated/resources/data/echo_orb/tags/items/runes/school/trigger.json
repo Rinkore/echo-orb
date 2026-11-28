@@ -1,0 +1,7 @@
+{
+  "values": [
+    "echo_orb:rune_trigger_on_hit",
+    "echo_orb:rune_trigger_timer",
+    "echo_orb:rune_trigger_deathrattle"
+  ]
+}

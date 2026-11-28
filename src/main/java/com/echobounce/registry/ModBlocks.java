@@ -3,6 +3,7 @@ package com.echobounce.registry;
 import com.echobounce.EchoBounceOrbMod;
 import com.echobounce.block.GlimmerLightBlock;
 import com.echobounce.block.RedstonePulseBlock;
+import com.echobounce.block.RepairPedestalBlock;
 import com.echobounce.block.TempBridgeBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
@@ -40,6 +41,14 @@ public final class ModBlocks {
                     .noCollission()
                     .noOcclusion()
                     .instabreak()));
+
+    public static final RegistryObject<RepairPedestalBlock> REPAIR_PEDESTAL = BLOCKS.register("repair_pedestal",
+            () -> new RepairPedestalBlock(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.COLOR_PURPLE)
+                    .strength(2.0f, 6.0f)
+                    .requiresCorrectToolForDrops()
+                    .noOcclusion()
+                    .sound(SoundType.STONE)));
 
     private ModBlocks() {}
 

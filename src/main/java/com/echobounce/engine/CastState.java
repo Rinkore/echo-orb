@@ -27,6 +27,7 @@ public class CastState {
     public boolean phaseThrough = false;
 
     public boolean terrainProtect = false;
+    public boolean oreOnly = false;
     public boolean silkTouch = false;
     public int fortuneLevel = 0;
     public boolean magnetPickup = false;
@@ -38,14 +39,20 @@ public class CastState {
     public record NestedOrbEntry(int slotIndex, ItemStack stack) {}
 
     public int rawDurabilityCost = 0;
+    public int participatingRunes = 0;
+    public int flatExtraCost = 0;
+    boolean overloadCore;
     public float durabilityMultiplier = 1.0f;
     public final List<String> activeRunes = new ArrayList<>();
     public final List<String> drawnRunes = new ArrayList<>();
     public final List<NestedOrbEntry> nestedOrbs = new ArrayList<>();
 
     public int getEffectiveDurabilityCost() {
-        if (rawDurabilityCost <= 0) return 0;
-        return Math.max(1, Math.round(rawDurabilityCost * durabilityMultiplier));
+        double overload = participatingRunes <= 3 ? 1.0
+                : 1.0 + 0.15 * Math.pow(participatingRunes - 3, 1.5);
+        long base = rawDurabilityCost <= 0 ? 0
+                : Math.max(1, Math.round(rawDurabilityCost * (double) durabilityMultiplier * overload));
+        return (int) Math.min(Integer.MAX_VALUE, base + flatExtraCost);
     }
 
     public boolean isEmpty() {
@@ -67,6 +74,7 @@ public class CastState {
         tag.putBoolean("GroundHug", groundHug);
         tag.putBoolean("PhaseThrough", phaseThrough);
         tag.putBoolean("TerrainProtect", terrainProtect);
+        tag.putBoolean("OreOnly", oreOnly);
         tag.putBoolean("SilkTouch", silkTouch);
         tag.putInt("Fortune", fortuneLevel);
         tag.putBoolean("MagnetPickup", magnetPickup);
@@ -74,6 +82,8 @@ public class CastState {
         tag.putBoolean("ChildTrackMother", childTrackMother);
         tag.putString("SplitPattern", splitPattern);
         tag.putInt("RawCost", rawDurabilityCost);
+        tag.putInt("ParticipatingRunes", participatingRunes);
+        tag.putInt("FlatExtraCost", flatExtraCost);
         tag.putFloat("DurabilityMult", durabilityMultiplier);
 
         ListTag actives = new ListTag();
@@ -110,6 +120,7 @@ public class CastState {
         s.groundHug = tag.getBoolean("GroundHug");
         s.phaseThrough = tag.getBoolean("PhaseThrough");
         s.terrainProtect = tag.getBoolean("TerrainProtect");
+        s.oreOnly = tag.getBoolean("OreOnly");
         s.silkTouch = tag.getBoolean("SilkTouch");
         s.fortuneLevel = tag.getInt("Fortune");
         s.magnetPickup = tag.getBoolean("MagnetPickup");
@@ -117,6 +128,8 @@ public class CastState {
         s.childTrackMother = tag.getBoolean("ChildTrackMother");
         if (tag.contains("SplitPattern")) s.splitPattern = tag.getString("SplitPattern");
         s.rawDurabilityCost = tag.getInt("RawCost");
+        s.participatingRunes = tag.getInt("ParticipatingRunes");
+        s.flatExtraCost = tag.getInt("FlatExtraCost");
         s.durabilityMultiplier = tag.contains("DurabilityMult") ? tag.getFloat("DurabilityMult") : 1.0f;
 
         ListTag actives = tag.getList("ActiveRunes", Tag.TAG_STRING);

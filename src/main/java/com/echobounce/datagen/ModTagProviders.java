@@ -1,6 +1,7 @@
 package com.echobounce.datagen;
 
 import com.echobounce.EchoBounceOrbMod;
+import com.echobounce.registry.ModCreativeTabs;
 import com.echobounce.registry.ModItems;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.data.PackOutput;
@@ -12,7 +13,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.minecraftforge.common.data.BlockTagsProvider;
 import net.minecraftforge.common.data.ExistingFileHelper;
-import net.minecraftforge.registries.RegistryObject;
+import com.echobounce.rune.RuneRegistry;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.concurrent.CompletableFuture;
@@ -48,9 +49,17 @@ public final class ModTagProviders {
                     ModItems.VOID_ORB.get()
             );
             IntrinsicTagAppender<Item> runesTag = tag(RUNES_TAG).add(ModItems.BLANK_RUNE.get());
-            for (RegistryObject<Item> entry : ModItems.RUNE_ITEMS.values()) {
-                runesTag.add(entry.get());
-            }
+            ModItems.RUNE_ITEMS.forEach((id, entry) -> {
+                if (!RuneRegistry.isEnabled(id)) return;
+                var def = RuneRegistry.get(id);
+                var item = entry.get();
+                runesTag.add(item);
+                tag(ItemTags.create(ModCreativeTabs.categoryTag(def.category()))).add(item);
+                var school = ModCreativeTabs.schoolTag(null, def.subcategory());
+                tag(ItemTags.create(school)).add(item);
+                var scopedSchool = ModCreativeTabs.schoolTag(def.category(), def.subcategory());
+                if (!school.equals(scopedSchool)) tag(ItemTags.create(scopedSchool)).add(item);
+            });
         }
     }
 }

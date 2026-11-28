@@ -1,0 +1,27 @@
+{
+  "values": [
+    "echo_orb:rune_power_amp",
+    "echo_orb:rune_area_expand",
+    "echo_orb:rune_duration_extend",
+    "echo_orb:rune_support_relay",
+    "echo_orb:rune_support_insulator",
+    "echo_orb:rune_support_dir_up",
+    "echo_orb:rune_support_dir_down",
+    "echo_orb:rune_support_dir_left",
+    "echo_orb:rune_support_dir_right",
+    "echo_orb:rune_support_overload_core",
+    "echo_orb:rune_double_cast",
+    "echo_orb:rune_triple_cast",
+    "echo_orb:rune_quad_cast",
+    "echo_orb:rune_split_two",
+    "echo_orb:rune_split_three",
+    "echo_orb:rune_star_burst",
+    "echo_orb:rune_cluster_bomb",
+    "echo_orb:rune_child_track_mother",
+    "echo_orb:rune_magnet_pickup",
+    "echo_orb:rune_silk_touch",
+    "echo_orb:rune_fortune_amp",
+    "echo_orb:rune_terrain_protect",
+    "echo_orb:rune_ally_exempt"
+  ]
+}

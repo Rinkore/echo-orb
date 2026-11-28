@@ -1,0 +1,9 @@
+{
+  "values": [
+    "echo_orb:rune_mod_recovery_drop",
+    "echo_orb:rune_mod_recovery_destroy",
+    "echo_orb:rune_mod_recovery_return",
+    "echo_orb:rune_mod_recovery_teleport",
+    "echo_orb:rune_mod_recovery_tether"
+  ]
+}

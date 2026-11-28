@@ -1,6 +1,5 @@
 package com.echobounce.loot;
 
-import com.echobounce.core.OrbStats;
 import com.echobounce.item.EchoBounceOrbItem;
 import com.echobounce.registry.ModItems;
 import com.echobounce.rune.RuneRegistry;
@@ -20,7 +19,7 @@ import org.jetbrains.annotations.NotNull;
 import java.util.List;
 
 /**
- * Injects randomized RETURN/TELEPORT orbs and T3-T4 advanced runes into structure chests.
+ * Injects higher-grid orbs and advanced runes into structure chests.
  */
 public class EchoOrbLootModifier extends LootModifier {
 
@@ -49,11 +48,10 @@ public class EchoOrbLootModifier extends LootModifier {
         RandomSource random = context.getRandom();
 
         if (random.nextFloat() < orbChance) {
-            boolean isTeleport = tier >= 3 && random.nextFloat() < 0.45f;
-            Item orbItem = isTeleport ? ModItems.VOID_ORB.get() : ModItems.RESONANT_ORB.get();
+            boolean isVoid = tier >= 3 && random.nextFloat() < 0.45f;
+            EchoBounceOrbItem orbItem = (EchoBounceOrbItem) (isVoid ? ModItems.VOID_ORB : ModItems.RESONANT_ORB).get();
             ItemStack stack = new ItemStack(orbItem);
-            OrbStats stats = OrbStats.createRandomTiered(random, tier, OrbStats.RecoveryMode.NONE);
-            stats.saveToItemStack(stack);
+            orbItem.getOrCreateStats(stack);
             generatedLoot.add(stack);
         }
 

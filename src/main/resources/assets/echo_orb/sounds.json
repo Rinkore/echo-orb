@@ -1,0 +1,28 @@
+{
+  "orb.launch": {
+    "subtitle": "subtitles.echo_orb.orb.launch",
+    "sounds": [
+      "echo_orb:orb/launch"
+    ]
+  },
+  "orb.bounce": {
+    "subtitle": "subtitles.echo_orb.orb.bounce",
+    "sounds": [
+      "echo_orb:orb/bounce_1",
+      "echo_orb:orb/bounce_2",
+      "echo_orb:orb/bounce_3"
+    ]
+  },
+  "orb.fizzle": {
+    "subtitle": "subtitles.echo_orb.orb.fizzle",
+    "sounds": [
+      "echo_orb:orb/fizzle"
+    ]
+  },
+  "orb.recall": {
+    "subtitle": "subtitles.echo_orb.orb.recall",
+    "sounds": [
+      "echo_orb:orb/recall"
+    ]
+  }
+}

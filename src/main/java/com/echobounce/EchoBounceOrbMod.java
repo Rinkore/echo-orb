@@ -1,8 +1,10 @@
 package com.echobounce;
 
 import com.echobounce.config.EchoOrbConfig;
+import com.echobounce.fx.OrbEffects;
 import com.echobounce.item.EchoBounceOrbItem;
 import com.echobounce.network.ModNetwork;
+import com.echobounce.registry.ModBlockEntities;
 import com.echobounce.registry.ModBlocks;
 import com.echobounce.registry.ModCreativeTabs;
 import com.echobounce.registry.ModEntities;
@@ -27,8 +29,10 @@ public class EchoBounceOrbMod {
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, EchoOrbConfig.SPEC, "echo_orb-common.toml");
         IEventBus modEventBus = FMLJavaModLoadingContext.get().getModEventBus();
         ModBlocks.register(modEventBus);
+        ModBlockEntities.register(modEventBus);
         ModItems.register(modEventBus);
         ModEntities.register(modEventBus);
+        OrbEffects.register(modEventBus);
         ModMenus.register(modEventBus);
         ModCreativeTabs.register(modEventBus);
         ModLootModifiers.register(modEventBus);

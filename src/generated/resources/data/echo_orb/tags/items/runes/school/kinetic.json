@@ -1,0 +1,21 @@
+{
+  "values": [
+    "echo_orb:rune_speed_boost",
+    "echo_orb:rune_air_brake",
+    "echo_orb:rune_mod_elasticity_up",
+    "echo_orb:rune_mod_elasticity_down",
+    "echo_orb:rune_mod_gravity_up",
+    "echo_orb:rune_mod_gravity_down",
+    "echo_orb:rune_mod_bounces_up",
+    "echo_orb:rune_mod_bounces_down",
+    "echo_orb:rune_precision_focus",
+    "echo_orb:rune_mod_scatter",
+    "echo_orb:rune_mod_hitbox_up",
+    "echo_orb:rune_mod_hitbox_down",
+    "echo_orb:rune_ground_hug",
+    "echo_orb:rune_brief_hover",
+    "echo_orb:rune_homing",
+    "echo_orb:rune_mod_impact_lock",
+    "echo_orb:rune_mod_child_split"
+  ]
+}

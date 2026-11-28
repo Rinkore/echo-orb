@@ -96,10 +96,22 @@ public class ModRecipeProvider extends RecipeProvider {
         runeRecipe2(writer, "split_two", Items.PRISMARINE_CRYSTALS, Items.ARROW);
         runeRecipe2(writer, "trigger_on_hit", Items.TRIPWIRE_HOOK, Items.REDSTONE);
         runeRecipe2(writer, "trigger_timer", Items.CLOCK, Items.REDSTONE);
-        runeRecipe2(writer, "material_sensor", Items.OBSERVER, Items.REDSTONE);
+        runeRecipe(writer, "support_insulator", Items.WHITE_WOOL);
+        runeRecipe(writer, "redstone_signal_sampler", Items.OBSERVER);
+        runeRecipe2(writer, "support_relay", Items.REPEATER, Items.COPPER_INGOT);
+        runeRecipe2(writer, "support_dir_up", Items.PISTON, Items.FEATHER);
+        runeRecipe2(writer, "support_dir_down", Items.PISTON, Items.FLINT);
+        runeRecipe2(writer, "support_dir_left", Items.PISTON, Items.STICK);
+        runeRecipe2(writer, "support_dir_right", Items.PISTON, Items.ARROW);
+        runeRecipe2(writer, "echo_counter", Items.CLOCK, Items.COMPARATOR);
+        runeRecipe2(writer, "echo_threshold", Items.SUGAR, Items.COMPARATOR);
+        runeRecipe2(writer, "redstone_entity_counter", Items.SCULK_SENSOR, Items.COMPARATOR);
         runeRecipe2(writer, "owner_homing", Items.COMPASS, Items.ENDER_PEARL);
         runeRecipe2(writer, "child_track_mother", Items.COMPASS, Items.AMETHYST_SHARD);
         runeRecipe2(writer, "mod_child_split", Items.ECHO_SHARD, Items.PRISMARINE_CRYSTALS);
+        runeRecipe2(writer, "mod_recovery_tether", Items.LEAD, Items.ECHO_SHARD);
+        runeRecipe2(writer, "mod_impact_lock", Items.COMPASS, Items.SCULK_SENSOR);
+        runeRecipe2(writer, "mod_ore_filter", Items.IRON_ORE, Items.AMETHYST_SHARD);
     }
 
     private void runeRecipe(Consumer<FinishedRecipe> writer, String runeId, Item catalyst) {

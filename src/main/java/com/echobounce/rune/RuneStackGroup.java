@@ -14,7 +14,8 @@ public enum RuneStackGroup {
     NONE("", false),
     RECOVERY("recovery", true),
     SPLIT("split", false),
-    FLUID("fluid", true);
+    FLUID("fluid", true),
+    TRACKING("tracking", true);
 
     private final String key;
     private final boolean global;

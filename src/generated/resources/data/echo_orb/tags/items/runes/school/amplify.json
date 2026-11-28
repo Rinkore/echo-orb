@@ -1,0 +1,13 @@
+{
+  "values": [
+    "echo_orb:rune_power_amp",
+    "echo_orb:rune_area_expand",
+    "echo_orb:rune_duration_extend",
+    "echo_orb:rune_support_relay",
+    "echo_orb:rune_support_dir_up",
+    "echo_orb:rune_support_dir_down",
+    "echo_orb:rune_support_dir_left",
+    "echo_orb:rune_support_dir_right",
+    "echo_orb:rune_support_overload_core"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_amethyst_block": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [{ "items": ["minecraft:amethyst_block"] }]
+      }
+    },
+    "has_the_recipe": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": { "recipe": "echo_orb:repair_pedestal" }
+    }
+  },
+  "requirements": [["has_amethyst_block", "has_the_recipe"]],
+  "rewards": { "recipes": ["echo_orb:repair_pedestal"] }
+}

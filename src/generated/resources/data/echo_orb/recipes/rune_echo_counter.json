@@ -6,13 +6,13 @@
       "item": "echo_orb:blank_rune"
     },
     {
-      "item": "minecraft:observer"
+      "item": "minecraft:clock"
     },
     {
-      "item": "minecraft:redstone"
+      "item": "minecraft:comparator"
     }
   ],
   "result": {
-    "item": "echo_orb:rune_material_sensor"
+    "item": "echo_orb:rune_echo_counter"
   }
 }

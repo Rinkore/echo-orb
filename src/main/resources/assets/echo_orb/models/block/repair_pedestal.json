@@ -1,0 +1,45 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "minecraft:block/stone_bricks",
+    "base": "minecraft:block/stone_bricks",
+    "column": "minecraft:block/polished_deepslate",
+    "plate": "minecraft:block/amethyst_block"
+  },
+  "elements": [
+    {
+      "from": [0, 0, 0],
+      "to": [16, 4, 16],
+      "faces": {
+        "down": { "texture": "#base", "cullface": "down" },
+        "up": { "texture": "#base" },
+        "north": { "texture": "#base", "cullface": "north" },
+        "south": { "texture": "#base", "cullface": "south" },
+        "west": { "texture": "#base", "cullface": "west" },
+        "east": { "texture": "#base", "cullface": "east" }
+      }
+    },
+    {
+      "from": [3, 4, 3],
+      "to": [13, 11, 13],
+      "faces": {
+        "north": { "texture": "#column" },
+        "south": { "texture": "#column" },
+        "west": { "texture": "#column" },
+        "east": { "texture": "#column" }
+      }
+    },
+    {
+      "from": [1, 11, 1],
+      "to": [15, 14, 15],
+      "faces": {
+        "down": { "texture": "#plate" },
+        "up": { "texture": "#plate" },
+        "north": { "texture": "#plate" },
+        "south": { "texture": "#plate" },
+        "west": { "texture": "#plate" },
+        "east": { "texture": "#plate" }
+      }
+    }
+  ]
+}

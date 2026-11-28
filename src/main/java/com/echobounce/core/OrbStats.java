@@ -1,12 +1,10 @@
 package com.echobounce.core;
 
-import com.echobounce.rune.RuneRegistry;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.util.Mth;
-import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
@@ -45,7 +43,8 @@ public class OrbStats {
         DROP,
         RETURN,
         TELEPORT,
-        DESTROY;
+        DESTROY,
+        TETHER;
 
         public static RecoveryMode fromName(String name) {
             for (RecoveryMode mode : values()) {
@@ -69,7 +68,6 @@ public class OrbStats {
     private int gridSize = 3; // 3x3 = 9 slots
     private int maxDurability = 1000;
     private int durability = 1000;
-    private final List<String> alwaysCast = new ArrayList<>();
     private float spread = 3.0f;
 
     // Physics & ballistics attributes (normalized baseline across all tiers)
@@ -116,14 +114,6 @@ public class OrbStats {
         tag.putInt("Durability", durability);
         tag.putFloat("Spread", spread);
 
-        ListTag alwaysTag = new ListTag();
-        for (String r : alwaysCast) {
-            if (r != null && !r.isEmpty()) {
-                alwaysTag.add(StringTag.valueOf(r));
-            }
-        }
-        tag.put("AlwaysCast", alwaysTag);
-
         tag.putFloat("Elasticity", elasticity);
         tag.putInt("MaxBounces", maxBounces);
         tag.putFloat("Gravity", gravity);
@@ -163,15 +153,6 @@ public class OrbStats {
         if (tag.contains("MaxDurability")) maxDurability = Math.max(0, tag.getInt("MaxDurability"));
         if (tag.contains("Durability")) durability = Mth.clamp(tag.getInt("Durability"), 0, maxDurability);
         if (tag.contains("Spread")) spread = Mth.clamp(tag.getFloat("Spread"), -15.0f, 45.0f);
-
-        alwaysCast.clear();
-        if (tag.contains("AlwaysCast", Tag.TAG_LIST)) {
-            ListTag alwaysTag = tag.getList("AlwaysCast", Tag.TAG_STRING);
-            for (int i = 0; i < alwaysTag.size(); i++) {
-                String id = alwaysTag.getString(i);
-                if (!id.isEmpty()) alwaysCast.add(id);
-            }
-        }
 
         if (tag.contains("Elasticity")) elasticity = Mth.clamp(tag.getFloat("Elasticity"), 0.30f, 0.88f);
         if (tag.contains("MaxBounces")) maxBounces = Math.max(1, tag.getInt("MaxBounces"));
@@ -258,21 +239,8 @@ public class OrbStats {
         return stats;
     }
 
-    public static OrbStats createRandomTiered(RandomSource random, int tier, RecoveryMode recoveryMode) {
-        int t = Mth.clamp(tier, 1, 4);
-        OrbStats stats = new OrbStats();
-        applyNormalizedBaseline(stats);
-        int gSize = Mth.clamp(2 + (t + 1) / 2, MIN_GRID_SIZE, 5);
-        stats.setGridSize(gSize);
-        stats.setRecoveryMode(recoveryMode);
-
-        if (t >= 2 && random.nextFloat() < (0.20f * t)) {
-            List<String> pool = RuneRegistry.getRuneIdsByMaxTier(t);
-            if (!pool.isEmpty()) {
-                stats.getAlwaysCast().add(pool.get(random.nextInt(pool.size())));
-            }
-        }
-        return stats;
+    public int getDestroyShardYield() {
+        return Math.min(4, (int) Math.ceil(durability / 250.0));
     }
 
     public int getGridSize() { return gridSize; }
@@ -293,8 +261,6 @@ public class OrbStats {
     public void setDurability(int durability) {
         this.durability = Mth.clamp(durability, 0, maxDurability);
     }
-
-    public List<String> getAlwaysCast() { return alwaysCast; }
 
     public float getSpread() { return spread; }
     public void setSpread(float spread) { this.spread = Mth.clamp(spread, -15.0f, 45.0f); }
@@ -366,6 +332,13 @@ public class OrbStats {
 
     public Map<Integer, ItemStack> getNestedOrbs() {
         return Collections.unmodifiableMap(nestedOrbs);
+    }
+
+    /** Returns true if a non-recoverable host discarded its stored orbs. */
+    public boolean settleNestedOrbs(RecoveryMode hostMode) {
+        if (hostMode == RecoveryMode.TETHER || hostMode.preservesOrbOnUnload() || nestedOrbs.isEmpty()) return false;
+        nestedOrbs.clear();
+        return true;
     }
 
     public void clearNestedOrbAt(int index) {

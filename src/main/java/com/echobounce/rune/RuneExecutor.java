@@ -1,5 +1,6 @@
 package com.echobounce.rune;
 
+import com.echobounce.block.RedstonePulseBlock;
 import com.echobounce.engine.CastState;
 import com.echobounce.entity.EchoBounceOrbEntity;
 import com.echobounce.registry.ModBlocks;
@@ -74,7 +75,20 @@ public final class RuneExecutor {
                 case "echo_radar" -> doEchoRadar(level, owner, state, pos, center);
 
                 // Redstone
-                case "redstone_pulse" -> doRedstonePulse(level, owner, center, face);
+                case "redstone_pulse" -> doRedstonePulse(level, owner, center, face, 15, true);
+                case "redstone_entity_counter" -> {
+                    double radius = 6.0 * state.radiusMultiplier;
+                    int count = level.getEntitiesOfClass(LivingEntity.class, new AABB(pos, pos).inflate(radius),
+                            living -> living.isAlive() && living.distanceToSqr(pos) <= radius * radius).size();
+                    doRedstonePulse(level, owner, center, face, Math.min(15, count), false);
+                }
+                case "redstone_signal_sampler" -> {
+                    int strength = level.getBestNeighborSignal(center);
+                    orb.setLastSampledSignal(strength);
+                    level.sendParticles(new net.minecraft.core.particles.DustParticleOptions(
+                                    new org.joml.Vector3f(0.25f + 0.75f * strength / 15.0f, 0.02f, 0.02f), 0.85f),
+                            pos.x, pos.y, pos.z, Math.max(1, strength), 0.12, 0.12, 0.12, 0.0);
+                }
                 case "mechanical_toggle" -> doMechanicalToggle(level, owner, state, center);
 
                 // Farming
@@ -93,7 +107,8 @@ public final class RuneExecutor {
         }
 
         // Magnet pickup acts as SUPPORT only for destructive MAIN runes (harvesting & mining)
-        if (state.magnetPickup && hasDestructiveMain(state)) {
+        if (state.magnetPickup && (!state.oreOnly || state.activeRunes.contains("precision_mine")
+                || state.activeRunes.contains("excavate_3x3")) && hasDestructiveMain(state)) {
             doMagnetPickup(level, orb, state, pos);
         }
     }
@@ -237,6 +252,7 @@ public final class RuneExecutor {
                     BlockPos target = center.offset(dx, dy, dz);
                     BlockState bs = level.getBlockState(target);
                     if (bs.isAir() || !bs.getFluidState().isEmpty()) continue;
+                    if (state.oreOnly && !bs.is(Tags.Blocks.ORES)) continue;
                     if (!canModifyBlock(level, owner, target)) continue;
                     BlockEntity be = level.getBlockEntity(target);
                     List<ItemStack> drops = Block.getDrops(bs, level, target, be, owner, tool);
@@ -344,10 +360,13 @@ public final class RuneExecutor {
         level.playSound(null, pos.x, pos.y, pos.z, SoundEvents.AMETHYST_BLOCK_RESONATE, SoundSource.PLAYERS, 1.0f, 1.5f);
     }
 
-    private static void doRedstonePulse(ServerLevel level, Entity owner, BlockPos center, Direction face) {
+    private static void doRedstonePulse(ServerLevel level, Entity owner, BlockPos center, Direction face,
+                                        int power, boolean shortPulse) {
         BlockPos target = face != null ? center.relative(face) : center;
+        Block pulse = ModBlocks.REDSTONE_PULSE_NODE.get();
         if (level.getBlockState(target).isAir() && canPlaceBlock(level, owner, target)) {
-            level.setBlockAndUpdate(target, ModBlocks.REDSTONE_PULSE_NODE.get().defaultBlockState());
+            level.setBlockAndUpdate(target, pulse.defaultBlockState().setValue(RedstonePulseBlock.POWER, power)
+                    .setValue(RedstonePulseBlock.SHORT_PULSE, shortPulse));
         }
         level.updateNeighborsAt(center, level.getBlockState(center).getBlock());
     }
@@ -381,6 +400,7 @@ public final class RuneExecutor {
     }
 
     private static void doAreaHarvest(ServerLevel level, Entity owner, CastState state, BlockPos center) {
+        if (state.oreOnly) return;
         int r = Math.min(6, Math.max(2, (int) Math.round(4 * state.radiusMultiplier)));
         for (BlockPos p : BlockPos.betweenClosed(center.offset(-r, -1, -r), center.offset(r, 2, r))) {
             BlockState bs = level.getBlockState(p);
@@ -406,7 +426,7 @@ public final class RuneExecutor {
     }
 
     private static void doSpongeAbsorb(ServerLevel level, Entity owner, CastState state, BlockPos center) {
-        if (state.terrainProtect) return;
+        if (state.terrainProtect || state.oreOnly) return;
         int r = Math.min(5, Math.max(2, (int) Math.round(3 * state.radiusMultiplier)));
         for (BlockPos p : BlockPos.betweenClosed(center.offset(-r, -r, -r), center.offset(r, r, r))) {
             BlockState bs = level.getBlockState(p);
@@ -419,7 +439,7 @@ public final class RuneExecutor {
     }
 
     private static void doObsidianCondense(ServerLevel level, Entity owner, CastState state, BlockPos center) {
-        if (state.terrainProtect) return;
+        if (state.terrainProtect || state.oreOnly) return;
         int r = Math.min(4, Math.max(2, (int) Math.round(3 * state.radiusMultiplier)));
         for (BlockPos p : BlockPos.betweenClosed(center.offset(-r, -r, -r), center.offset(r, r, r))) {
             BlockState bs = level.getBlockState(p);

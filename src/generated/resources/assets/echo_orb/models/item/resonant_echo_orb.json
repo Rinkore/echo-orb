@@ -1,5 +1,5 @@
 {
-  "parent": "minecraft:item/generated",
+  "parent": "echo_orb:item/echo_orb_base",
   "textures": {
     "layer0": "echo_orb:item/resonant_echo_orb"
   }

@@ -15,7 +15,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "echo_orb:rune_material_sensor"
+        "recipe": "echo_orb:rune_redstone_entity_counter"
       },
       "trigger": "minecraft:recipe_unlocked"
     }
@@ -28,7 +28,7 @@
   ],
   "rewards": {
     "recipes": [
-      "echo_orb:rune_material_sensor"
+      "echo_orb:rune_redstone_entity_counter"
     ]
   },
   "sends_telemetry_event": false

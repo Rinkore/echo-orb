@@ -1,0 +1,10 @@
+{
+  "values": [
+    "echo_orb:rune_glimmer_beacon",
+    "echo_orb:rune_redstone_pulse",
+    "echo_orb:rune_redstone_entity_counter",
+    "echo_orb:rune_redstone_signal_sampler",
+    "echo_orb:rune_mechanical_toggle",
+    "echo_orb:rune_echo_radar"
+  ]
+}
