@@ -2,14 +2,14 @@ package com.echobounce.block;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -17,12 +17,20 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 /**
  * Passable light source placed by the Glimmer Beacon rune.
  */
-public class GlimmerLightBlock extends Block {
+public class GlimmerLightBlock extends TemporaryRuneBlock {
 
+    public static final BooleanProperty MANAGED = BooleanProperty.create("managed");
+    public static final int DEFAULT_LIFETIME_TICKS = 600;
     private static final VoxelShape SHAPE = Block.box(5, 5, 5, 11, 11, 11);
 
     public GlimmerLightBlock(Properties properties) {
         super(properties);
+        registerDefaultState(stateDefinition.any().setValue(MANAGED, false));
+    }
+
+    @Override
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+        builder.add(MANAGED);
     }
 
     @Override
@@ -42,14 +50,7 @@ public class GlimmerLightBlock extends Block {
 
     @Override
     public void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean isMoving) {
-        if (!level.isClientSide) {
-            level.scheduleTick(pos, this, 600);
-        }
-    }
-
-    @Override
-    public void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
-        level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+        if (!state.getValue(MANAGED)) startDefaultLifetime(level, pos, oldState, DEFAULT_LIFETIME_TICKS);
     }
 
     @Override

@@ -1,3 +1,24 @@
-// 1.20.1	2026-11-28T01:51:24.0917206	Tags for minecraft:item mod id echo_orb
+// 1.20.1	2026-11-29T05:12:59.2250954	Tags for minecraft:item mod id echo_orb
 ae96a797c6bd4a781baf2943928e68daab5ab6b8 data/echo_orb/tags/items/orbs.json
-b7c2f7988c98f4639ce278cefa136f999bf56ed0 data/echo_orb/tags/items/runes.json
+1d18619818bee5995fe0a0c732afc25c75244e73 data/echo_orb/tags/items/runes.json
+393d672bf91ea18b112702c76215b74c70d7cbd7 data/echo_orb/tags/items/runes/category/echo.json
+2db2b793343a2ade0b428213c63cf91866607bd7 data/echo_orb/tags/items/runes/category/main.json
+b2a4e7bcf65ba891513837dee87f92241abc1781 data/echo_orb/tags/items/runes/category/modifier.json
+8157db46d92b7c845c289925f23823f5fdeb0ff1 data/echo_orb/tags/items/runes/category/support.json
+b4b4ea9748c78dbf2d9bd6757646da2d9fd2f111 data/echo_orb/tags/items/runes/school/amplify.json
+25e1b89c3dd23ab669d2d4f05d39fea4b5182375 data/echo_orb/tags/items/runes/school/device.json
+575a9f53ca07c86ddedff47e737b0eccaa7ee648 data/echo_orb/tags/items/runes/school/harvest.json
+3f16f58adfdb170491853361aa1412b946abd4cb data/echo_orb/tags/items/runes/school/impact.json
+2356972a020d226ccc734be973d5ddeac06dd243 data/echo_orb/tags/items/runes/school/kinetic.json
+1993aac860ae5f952ce30cf005dc2b6fee949f51 data/echo_orb/tags/items/runes/school/life.json
+50e2266d4259f32e450fa39cf6f32ba7b3d34306 data/echo_orb/tags/items/runes/school/meta.json
+8b9d91a4d0adba694eb5fdef436e9893c9a59848 data/echo_orb/tags/items/runes/school/motion.json
+a3a1646c5935819cbc40509293ceb85b4eea8d4e data/echo_orb/tags/items/runes/school/multicast.json
+dab6f427a0909c184caca995e4a139ace1e422dc data/echo_orb/tags/items/runes/school/phase.json
+ab2690f1e8d27c4b1e38e2d0b9d6192f04adc84e data/echo_orb/tags/items/runes/school/recovery.json
+4cc9b8e03af443efa4f5f7148b7de239137d0ba2 data/echo_orb/tags/items/runes/school/split.json
+719be92776f877af0d137150042dc938f68baf50 data/echo_orb/tags/items/runes/school/terrain.json
+4ff8716c2002456e60266994278aff4bdece948f data/echo_orb/tags/items/runes/school/trigger.json
+2ad33fcd9d1ff77db1d8fdf5cb3f58dbe568ad59 data/echo_orb/tags/items/runes/school/ward.json
+7a73e94962d429e6c74c9d57cd8127cedcad81c0 data/echo_orb/tags/items/runes/school/ward/modifier.json
+d860b9f8f3f689b9b7f7126c73dcaa3ab4893fe5 data/echo_orb/tags/items/runes/school/ward/support.json

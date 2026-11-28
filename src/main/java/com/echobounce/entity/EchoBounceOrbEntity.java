@@ -6,7 +6,9 @@ import com.echobounce.engine.OrbDeckEngine;
 import com.echobounce.engine.OrbRuntimeContext;
 import com.echobounce.fx.OrbEffects;
 import com.echobounce.fx.OrbVisuals;
+import com.echobounce.item.RuneItem;
 import com.echobounce.registry.ModEntities;
+import com.echobounce.registry.ModItems;
 import com.echobounce.rune.RuneExecutor;
 import com.echobounce.safety.OrbRecoverySavedData;
 import com.echobounce.safety.OrbTethers;
@@ -36,23 +38,20 @@ import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
-import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.entity.EntityInLevelCallback;
+import net.minecraftforge.fluids.FluidType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.common.capabilities.ForgeCapabilities;
-import net.minecraftforge.items.IItemHandler;
-import net.minecraftforge.items.ItemHandlerHelper;
 import net.minecraftforge.network.NetworkHooks;
 import org.jetbrains.annotations.Nullable;
 
@@ -77,6 +76,8 @@ public class EchoBounceOrbEntity extends Projectile {
             SynchedEntityData.defineId(EchoBounceOrbEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Boolean> DATA_HOVERING =
             SynchedEntityData.defineId(EchoBounceOrbEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> DATA_FLUID_PASS =
+            SynchedEntityData.defineId(EchoBounceOrbEntity.class, EntityDataSerializers.BOOLEAN);
 
     private static final EntityDataAccessor<Integer> DATA_VISUAL_VARIANT =
             SynchedEntityData.defineId(EchoBounceOrbEntity.class, EntityDataSerializers.INT);
@@ -84,6 +85,7 @@ public class EchoBounceOrbEntity extends Projectile {
     private static final double MAX_SPEED = 2.5;
     private static final int MIN_BOUNCE_INTERVAL = 2;
     private static final int MAX_SPLIT_GENERATION = 2;
+    private static final float SPLIT_HITBOX_SCALE = 0.8f;
 
     private ItemStack sourceStack = ItemStack.EMPTY;
     private OrbStats stats = new OrbStats();
@@ -95,12 +97,18 @@ public class EchoBounceOrbEntity extends Projectile {
     private int bounceCount = 0;
     private int spentNestedBounces = 0;
     private int lastSampledSignal = 0;
+    private boolean hasSampledSignal;
     private int splitGeneration = 0;
+    private UUID ownerUuid;
+    // The entity UUID is also the original flight ID (and the historical TETHER lock key).
+    private UUID flightUuid;
     private UUID parentOrbUuid = null;
     private UUID rootOrbUuid = null;
     private long lastBounceTick = -100L;
     private int hoverTicksRemaining = 0;
     private Vec3 savedHoverVelocity = Vec3.ZERO;
+    @Nullable
+    private Vec3 radarCastVelocity; // Scoped to synchronous casts; never rewrites ballistic velocity.
     private int phaseThroughTicks = 0;
     private boolean homingActive = false;
     private UUID impactTargetUuid;
@@ -110,7 +118,11 @@ public class EchoBounceOrbEntity extends Projectile {
     private boolean orbImmune = false;
     private boolean recoveredSafely = false;
     private boolean recoveryStarted;
-    private boolean trackedCount = false;
+    private UUID countedOwnerUuid;
+    private boolean removalHandled;
+    @Nullable
+    private List<ItemStack> pendingRecoveryItems;
+    private boolean mailOnlyRecovery;
     @Nullable
     private BlockPos sourceBlockPos = null;
     @Nullable
@@ -119,6 +131,7 @@ public class EchoBounceOrbEntity extends Projectile {
     public EchoBounceOrbEntity(EntityType<? extends Projectile> type, Level level) {
         super(type, level);
         this.noPhysics = false;
+        if (!level.isClientSide) setLevelCallback(EntityInLevelCallback.NULL);
     }
 
     public EchoBounceOrbEntity(Level level, LivingEntity owner, ItemStack sourceStack, OrbStats stats) {
@@ -140,11 +153,12 @@ public class EchoBounceOrbEntity extends Projectile {
         this.sourceStack = sourceStack.copy();
         this.entityData.set(DATA_VISUAL_VARIANT, OrbVisuals.variantOf(sourceStack));
         this.stats = stats;
+        this.entityData.set(DATA_FLUID_PASS, stats.getFluidMode() == OrbStats.FluidMode.PASS);
         this.deckEngine.initFromStats(stats, level().random, false);
         this.orbImmune = this.deckEngine.hasModifier("mod_orb_immune");
         this.groundHugActive = this.deckEngine.hasModifier("ground_hug");
 
-        this.entityData.set(DATA_HITBOX_SIZE, stats.getHitboxSize());
+        this.entityData.set(DATA_HITBOX_SIZE, OrbStats.BASE_HITBOX_SIZE);
         this.entityData.set(DATA_RING_COLOR, deckEngine.peekNextRuneColor(stats));
         this.refreshDimensions();
     }
@@ -173,10 +187,11 @@ public class EchoBounceOrbEntity extends Projectile {
 
     @Override
     protected void defineSynchedData() {
-        this.entityData.define(DATA_HITBOX_SIZE, 0.35f);
+        this.entityData.define(DATA_HITBOX_SIZE, OrbStats.BASE_HITBOX_SIZE);
         this.entityData.define(DATA_RING_COLOR, 0xFF38BDF8);
         this.entityData.define(DATA_RETURNING, false);
         this.entityData.define(DATA_HOVERING, false);
+        this.entityData.define(DATA_FLUID_PASS, false);
         this.entityData.define(DATA_VISUAL_VARIANT, OrbVisuals.APPRENTICE);
     }
 
@@ -202,32 +217,117 @@ public class EchoBounceOrbEntity extends Projectile {
     }
 
     @Override
+    public void setOwner(@Nullable Entity owner) {
+        super.setOwner(owner);
+        if (owner != null) ownerUuid = owner.getUUID();
+    }
+
+    @Nullable
+    public UUID getOwnerUuid() {
+        return ownerUuid;
+    }
+
+    @Override
+    @Nullable
+    public Entity getOwner() {
+        Entity owner = super.getOwner();
+        if (owner != null && owner.level() == level()) return owner;
+        return ownerUuid != null && level() instanceof ServerLevel server ? server.getEntity(ownerUuid) : null;
+    }
+
+    private UUID flightUuid() {
+        if (flightUuid == null) flightUuid = getUUID();
+        return flightUuid;
+    }
+
+    @Override
     public void onAddedToWorld() {
         super.onAddedToWorld();
-        if (!level().isClientSide && getOwner() != null && !trackedCount) {
-            OrbRecoverySavedData.incrementActiveOrbCount(getOwner().getUUID());
-            trackedCount = true;
+        if (level() instanceof ServerLevel server) {
+            removalHandled = false;
+            if (ownerUuid != null && countedOwnerUuid == null) {
+                countedOwnerUuid = ownerUuid;
+                OrbRecoverySavedData.incrementActiveOrbCount(countedOwnerUuid);
+            }
+            if (stats.getRecoveryMode() == OrbStats.RecoveryMode.TETHER) OrbTethers.get(server).resume(server, flightUuid());
         }
     }
 
     @Override
-    public void remove(RemovalReason reason) {
-        if (!level().isClientSide) {
-            if (stats.getRecoveryMode() == OrbStats.RecoveryMode.TETHER) syncTether(true);
-            if (trackedCount && getOwner() != null) {
-                OrbRecoverySavedData.decrementActiveOrbCount(getOwner().getUUID());
-                trackedCount = false;
+    public void setLevelCallback(EntityInLevelCallback callback) {
+        if (level().isClientSide || isRemoved()) {
+            super.setLevelCallback(callback);
+            return;
+        }
+        // Entity.setRemoved is final; vanilla's direct unload/transfer paths call this callback.
+        super.setLevelCallback(new EntityInLevelCallback() {
+            @Override
+            public void onMove() {
+                callback.onMove();
             }
-            // Anti-loss insurance for recoverable orbs (DESTROY/NONE are not insured)
-            if (!recoveredSafely && splitGeneration == 0 && stats.getRecoveryMode().preservesOrbOnUnload()) {
-                if (reason == RemovalReason.UNLOADED_TO_CHUNK
-                        || reason == RemovalReason.CHANGED_DIMENSION
-                        || reason == RemovalReason.UNLOADED_WITH_PLAYER) {
-                    backupToSavedData();
+
+            @Override
+            public void onRemove(RemovalReason reason) {
+                try {
+                    handleRemoval(getRemovalReason());
+                } finally {
+                    callback.onRemove(reason);
                 }
             }
+        });
+    }
+
+    private void handleRemoval(RemovalReason reason) {
+        if (removalHandled) return;
+        removalHandled = true;
+        OrbRecoverySavedData.decrementActiveOrbCount(countedOwnerUuid);
+        countedOwnerUuid = null;
+        if (reason == RemovalReason.UNLOADED_TO_CHUNK) {
+            if (stats.getRecoveryMode() == OrbStats.RecoveryMode.TETHER && level() instanceof ServerLevel server) {
+                OrbTethers.get(server).pause(server, flightUuid());
+            }
+            return;
         }
-        super.remove(reason);
+        if (reason == RemovalReason.CHANGED_DIMENSION || reason == RemovalReason.UNLOADED_WITH_PLAYER) {
+            recoverWithoutDeathrattle();
+        } else if (!recoveredSafely && stats.getRecoveryMode() == OrbStats.RecoveryMode.TETHER) {
+            syncTether(true);
+        }
+    }
+
+    @Override
+    protected void onBelowWorld() {
+        if (level() instanceof ServerLevel server && !recoverWithoutDeathrattle()) {
+            // A flight with unaddressable assets must survive the void; retry from a safe height.
+            setPos(getX(), Math.max(getY(), server.getMinBuildHeight() + 1), getZ());
+            setDeltaMovement(Vec3.ZERO);
+            return;
+        }
+        super.onBelowWorld();
+    }
+
+    private boolean recoverWithoutDeathrattle() {
+        if (recoveredSafely || !(level() instanceof ServerLevel server)) return true;
+        var data = OrbRecoverySavedData.get(server.getServer());
+        if (data.isFlightSettled(flightUuid())) {
+            recoveredSafely = true;
+            return true;
+        }
+        boolean tether = stats.getRecoveryMode() == OrbStats.RecoveryMode.TETHER;
+        if (pendingRecoveryItems == null) {
+            if (!recoveryStarted) recallChildOrbs(false);
+            prepareRecoveryBatch(splitGeneration == 0 && stats.getRecoveryMode().preservesOrbOnUnload(), false);
+        }
+        pendingRecoveryItems = data.latestRecoveryBatch(flightUuid(), pendingRecoveryItems);
+        mailOnlyRecovery = true;
+        if (tether) syncTether(true);
+        if (storeRecoveryBatch(data) || pendingRecoveryItems.isEmpty()) {
+            if (tether || data.hasPartialDelivery(flightUuid())) data.claimFlight(flightUuid());
+            recoveredSafely = true;
+            return true;
+        }
+        // No address for insurance. Preserve the batch for a retry at a viable location.
+        return false;
     }
 
     private void saveDurabilityToSourceStack() {
@@ -237,38 +337,96 @@ public class EchoBounceOrbEntity extends Projectile {
         base.saveToItemStack(sourceStack);
     }
 
-    private void backupToSavedData() {
-        saveDurabilityToSourceStack();
-        Entity owner = getOwner();
-        UUID ownerId = owner != null ? owner.getUUID() : null;
-        if (ownerId != null && level() instanceof ServerLevel sl && sl.getServer() != null) {
-            OrbRecoverySavedData data = OrbRecoverySavedData.get(sl.getServer());
-            data.storeForPlayer(ownerId, sourceStack);
-            for (ItemStack carried : carriedItems) {
-                data.storeForPlayer(ownerId, carried);
+    private boolean storeRecoveryBatch(OrbRecoverySavedData data) {
+        if (pendingRecoveryItems.isEmpty()) return false;
+        return ownerUuid != null ? data.storeForPlayer(ownerUuid, flightUuid(), pendingRecoveryItems)
+                : data.storeForSource(sourceDimension == null ? level().dimension() : sourceDimension,
+                        sourceBlockPos, flightUuid(), pendingRecoveryItems, isSelfDestructing());
+    }
+
+    private boolean isSelfDestructing() {
+        return splitGeneration == 0 && stats.getRecoveryMode() == OrbStats.RecoveryMode.DESTROY;
+    }
+
+    private void prepareRecoveryBatch(boolean includeOrb, boolean salvage) {
+        recoveryStarted = true;
+        pendingRecoveryItems = new ArrayList<>();
+        boolean destroy = isSelfDestructing();
+        if (!sourceStack.isEmpty()) {
+            if (includeOrb) {
+                saveDurabilityToSourceStack();
+                pendingRecoveryItems.add(sourceStack.copy());
+            } else if (destroy) {
+                OrbStats backpack = OrbStats.fromItemStack(sourceStack);
+                for (int slot = 0; slot < backpack.getCapacity(); slot++) {
+                    // Successful nested launches already remove their item from sourceStack.
+                    addDestroyCargo(backpack.getNestedOrbAt(slot));
+                    addDestroyCargo(backpack.getStoredItemAt(slot));
+                }
             }
-            carriedItems.clear();
-            recoveredSafely = true;
-            return;
         }
-        if (sourceBlockPos != null && level() instanceof ServerLevel sl && sl.getServer() != null) {
-            ServerLevel targetLevel = sourceDimension != null ? sl.getServer().getLevel(sourceDimension) : sl;
-            if (targetLevel != null && targetLevel.isLoaded(sourceBlockPos)) {
-                returnItemsToSourceBlock(targetLevel, sourceBlockPos, collectAllRecoveryItems());
-                recoveredSafely = true;
-            }
+        // Disown the original fields after moving their assets into the persisted batch.
+        sourceStack = ItemStack.EMPTY;
+        for (ItemStack item : carriedItems) {
+            if (destroy) addDestroyCargo(item);
+            else if (!item.isEmpty()) pendingRecoveryItems.add(item);
         }
+        carriedItems.clear();
+        int shards = salvage ? stats.getDestroyShardYield() : 0;
+        if (shards > 0) pendingRecoveryItems.add(new ItemStack(Items.AMETHYST_SHARD, shards));
+        setDeltaMovement(Vec3.ZERO);
+    }
+
+    private void addDestroyCargo(ItemStack stack) {
+        if (!stack.isEmpty() && !(stack.getItem() instanceof RuneItem) && !stack.is(ModItems.BLANK_RUNE.get())) {
+            pendingRecoveryItems.add(stack);
+        }
+    }
+
+    private boolean passesFluid() {
+        return stats != null && entityData.get(DATA_FLUID_PASS);
+    }
+
+    @Override
+    public boolean isPushedByFluid() {
+        return !passesFluid() && super.isPushedByFluid();
+    }
+
+    @Override
+    public boolean isPushedByFluid(FluidType type) {
+        return !passesFluid() && super.isPushedByFluid(type);
     }
 
     @Override
     public void tick() {
         super.tick();
+        if (isRemoved()) return;
 
-        if (level() instanceof ServerLevel sl && stats.getRecoveryMode() == OrbStats.RecoveryMode.TETHER
-                && !OrbTethers.get(sl).isFlying(sl, getUUID())) {
-            // An already-settled or expired projectile must not replay its payload on reload.
-            discard();
-            return;
+        if (level() instanceof ServerLevel server) {
+            var data = OrbRecoverySavedData.get(server.getServer());
+            if (data.isFlightSettled(flightUuid())) {
+                // An older snapshot must not replay an already-settled flight.
+                recoveredSafely = true;
+                discard();
+                return;
+            }
+            if (pendingRecoveryItems == null && data.hasPartialDelivery(flightUuid())) {
+                // Restore the journal before this older entity snapshot can recast or recreate assets.
+                pendingRecoveryItems = data.latestRecoveryBatch(flightUuid(), List.of());
+                sourceStack = ItemStack.EMPTY;
+                carriedItems.clear();
+                recoveryStarted = true;
+            }
+            if (pendingRecoveryItems != null) {
+                if (entityData.get(DATA_RETURNING) && !mailOnlyRecovery) tickReturning();
+                else finishRecovery(server);
+                return;
+            }
+            if (stats.getRecoveryMode() == OrbStats.RecoveryMode.TETHER
+                    && !OrbTethers.get(server).isFlying(server, flightUuid())) {
+                if (recoverWithoutDeathrattle()) discard();
+                return;
+            }
         }
         long maxLifeTicks = Math.max(600L, stats.getMaxBounces() * 120L);
         if (!level().isClientSide && tickCount > maxLifeTicks && !entityData.get(DATA_RETURNING)) {
@@ -288,6 +446,7 @@ public class EchoBounceOrbEntity extends Projectile {
                 OrbDeckEngine.PendingTimerCast pt = it.next();
                 pt.ticksRemaining--;
                 if (pt.ticksRemaining <= 0) {
+                    // A timer has no collision of its own: scan along current motion at its firing point.
                     executeCastState(pt.state, position(), null, null);
                     it.remove();
                 }
@@ -319,7 +478,9 @@ public class EchoBounceOrbEntity extends Projectile {
         Vec3 vel = getDeltaMovement();
         // Apply gravity and air/water drag
         vel = vel.add(0.0, -stats.getGravity(), 0.0);
-        vel = vel.scale(this.isInWater() ? 0.92 : 0.988);
+        boolean inFluid = isInWater() || isInLava();
+        double drag = inFluid ? (passesFluid() ? 1.0 : 0.92) : 0.988;
+        vel = vel.scale(drag);
 
         // Homing modifier (narrower range, 270-degree cone, gentler turn rate)
         if (!level().isClientSide && homingActive && vel.lengthSqr() > 0.01) {
@@ -401,9 +562,12 @@ public class EchoBounceOrbEntity extends Projectile {
         EntityHitResult entityHit = findHitEntity(start, end);
         if (entityHit != null && canReachEntity(start, entityHit.getLocation())) {
             onHitEntity(entityHit);
+            if (isRemoved() || entityData.get(DATA_RETURNING)) return;
             if (!stats.isPierceEntities() && !level().isClientSide) {
-                Vec3 bounced = vel.scale(-stats.getElasticity());
-                setDeltaMovement(bounced);
+                setPos(entityHit.getLocation());
+                setDeltaMovement(vel.scale(-stats.getElasticity()));
+                hasImpulse = true;
+                return;
             }
         }
 
@@ -411,8 +575,8 @@ public class EchoBounceOrbEntity extends Projectile {
         if (phaseThroughTicks <= 0) {
             var impact = traceImpact(start, end);
             if (impact != null) {
-                if (impact.waterSkip()) onWaterSkip(impact.hit());
-                else onBounceBlock(impact.hit(), impact.lavaBounce());
+                if (impact.waterSkip()) onWaterSkip(impact.hit(), vel);
+                else onBounceBlock(impact.hit(), impact.lavaBounce(), vel);
                 return;
             }
         }
@@ -425,7 +589,7 @@ public class EchoBounceOrbEntity extends Projectile {
     private Impact traceImpact(Vec3 start, Vec3 end) {
         var solid = level().clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this));
         Impact impact = solid.getType() == HitResult.Type.MISS ? null : new Impact(solid, false, false);
-        if (stats.getFluidMode() != OrbStats.FluidMode.BOUNCE) return impact;
+        if (passesFluid() || stats.getFluidMode() != OrbStats.FluidMode.BOUNCE) return impact;
 
         // Exclude water from the ray itself when the orb is too slow or too steep. This lets
         // the same segment still hit solid terrain under water or behind a flowing-water edge.
@@ -454,14 +618,14 @@ public class EchoBounceOrbEntity extends Projectile {
         return phaseThroughTicks > 0 || traceImpact(start, hit) == null;
     }
 
-    private void onWaterSkip(BlockHitResult hit) {
+    private void onWaterSkip(BlockHitResult hit, Vec3 incoming) {
         Vec3 reflected = WaterSkip.rebound(getDeltaMovement(), stats.getElasticity(), stats.getGravity());
         setPos(hit.getLocation().add(0, 0.045, 0));
         setDeltaMovement(reflected);
-        finishBounce(hit, new Vec3(0, 1, 0), true, true);
+        finishBounce(hit, new Vec3(0, 1, 0), true, true, incoming);
     }
 
-    private void onBounceBlock(BlockHitResult hit, boolean isFluid) {
+    private void onBounceBlock(BlockHitResult hit, boolean isFluid, Vec3 incoming) {
         Vec3 vel = getDeltaMovement();
         Direction face = hit.getDirection();
         Vec3 normal = Vec3.atLowerCornerOf(face.getNormal());
@@ -497,10 +661,10 @@ public class EchoBounceOrbEntity extends Projectile {
         Vec3 hitPos = hit.getLocation().add(normal.scale(entityData.get(DATA_HITBOX_SIZE) * 0.55));
         setPos(hitPos);
         setDeltaMovement(reflected);
-        finishBounce(hit, normal, isFluid, false);
+        finishBounce(hit, normal, isFluid, false, incoming);
     }
 
-    private void finishBounce(BlockHitResult hit, Vec3 normal, boolean isFluid, boolean waterSkip) {
+    private void finishBounce(BlockHitResult hit, Vec3 normal, boolean isFluid, boolean waterSkip, Vec3 incoming) {
         if (!(level() instanceof ServerLevel sl)) return;
 
         // Global bounce debounce: minBounceInterval = 2 ticks
@@ -520,11 +684,17 @@ public class EchoBounceOrbEntity extends Projectile {
         }
         OrbEffects.bounce(sl, hit.getLocation(), normal, getVisualVariant(), bounceCount);
 
-        // Execute deck draw on bounce
-        handleBounceCast(hit.getLocation(), hit.getBlockPos(), hit.getDirection(), isFluid);
+        // Even if a paid modifier or recovery changes velocity, this collision's scans use the ray's input.
+        Vec3 previousRadarVelocity = radarCastVelocity;
+        radarCastVelocity = incoming;
+        try {
+            handleBounceCast(hit.getLocation(), hit.getBlockPos(), hit.getDirection(), isFluid, incoming.length());
 
-        if (!entityData.get(DATA_RETURNING) && !isRemoved() && bounceCount + spentNestedBounces >= stats.getMaxBounces()) {
-            beginRecovery();
+            if (!entityData.get(DATA_RETURNING) && !isRemoved() && bounceCount + spentNestedBounces >= stats.getMaxBounces()) {
+                beginRecovery();
+            }
+        } finally {
+            radarCastVelocity = previousRadarVelocity;
         }
     }
 
@@ -533,47 +703,57 @@ public class EchoBounceOrbEntity extends Projectile {
         if (durabilityOwnerId == null) {
             return this;
         }
-        if (level() instanceof ServerLevel sl) {
-            Entity parent = sl.getEntity(durabilityOwnerId);
-            if (parent instanceof EchoBounceOrbEntity mother && mother.isAlive()) {
-                return mother;
-            }
-        }
+        return findFlightOrb(durabilityOwnerId);
+    }
+
+    @Nullable
+    private EchoBounceOrbEntity findFlightOrb(@Nullable UUID id) {
+        if (id != null && level() instanceof ServerLevel sl
+                && sl.getEntity(id) instanceof EchoBounceOrbEntity orb && orb.isAlive()) return orb;
         return null;
     }
 
-    private void handleBounceCast(Vec3 pos, BlockPos blockPos, Direction face, boolean hitFluid) {
+    private void handleBounceCast(Vec3 pos, BlockPos blockPos, Direction face, boolean hitFluid, double incomingSpeed) {
         EchoBounceOrbEntity durabilityOrb = resolveDurabilitySourceOrb();
         OrbStats reservoir = durabilityOrb == null ? stats : durabilityOrb.stats;
         float ratio = reservoir.getMaxDurability() == 0 ? 0.0f
                 : Mth.clamp((float) reservoir.getDurability() / reservoir.getMaxDurability(), 0.0f, 1.0f);
-        OrbRuntimeContext context = new OrbRuntimeContext(bounceCount, getDeltaMovement().length(),
-                getY(), hitFluid, ratio, lastSampledSignal);
-        OrbDeckEngine.BounceResult result = deckEngine.drawBounceBlock(reservoir, context, splitGeneration > 0);
+        OrbRuntimeContext context = new OrbRuntimeContext(bounceCount, incomingSpeed,
+                getY(), hitFluid, ratio, getLastSampledSignal());
+        EchoBounceOrbEntity programOrb = splitGeneration > 0 ? findFlightOrb(parentOrbUuid) : this;
+        OrbDeckEngine usageSource = programOrb == null ? null : programOrb.deckEngine;
+        List<CastState> states = deckEngine.drawBounceBlock(reservoir, context, splitGeneration > 0, usageSource);
         entityData.set(DATA_RING_COLOR, deckEngine.peekNextRuneColor(stats));
 
-        CastState state = result.immediateCast();
-        if (state == null || state.isEmpty()) return;
-
-        int cost = state.getEffectiveDurabilityCost();
-        boolean paid = cost <= 0 || (durabilityOrb != null && durabilityOrb.stats.consumeDurability(cost));
-
-        if (!paid) {
-            // Insufficient durability: misfire (do not trigger) and immediately settle recovery for root + all orbs
-            if (level() instanceof ServerLevel sl) OrbEffects.fizzle(sl, pos, getVisualVariant());
-            if (durabilityOrb != null && durabilityOrb != this && !durabilityOrb.entityData.get(DATA_RETURNING) && !durabilityOrb.isRemoved()) {
-                durabilityOrb.beginRecovery();
+        for (CastState state : states) {
+            int cost = state.getEffectiveDurabilityCost();
+            if (cost > 0 && (durabilityOrb == null || !durabilityOrb.stats.consumeDurability(cost))) {
+                // Do not arm effects that did not pay, or roll back earlier MAINs.
+                if (level() instanceof ServerLevel sl) OrbEffects.fizzle(sl, pos, getVisualVariant());
+                recoverCastOrbs(durabilityOrb);
+                return;
             }
-            if (!entityData.get(DATA_RETURNING) && !isRemoved()) {
-                beginRecovery();
-            }
-            return;
+            deckEngine.commitTriggers(state, usageSource);
+            if (cost > 0) durabilityOrb.syncTether(false);
+            applyPaidCast(state, pos, blockPos, face);
+            if (isRemoved() || entityData.get(DATA_RETURNING)) return;
         }
 
-        deckEngine.commitTriggers(result);
+        if (!states.isEmpty() && durabilityOrb != null && durabilityOrb.stats.getMaxDurability() > 0
+                && durabilityOrb.stats.getDurability() <= 0) {
+            recoverCastOrbs(durabilityOrb);
+        }
+    }
 
-        if (cost > 0 && durabilityOrb != null) durabilityOrb.syncTether(false);
+    private void recoverCastOrbs(EchoBounceOrbEntity durabilityOrb) {
+        if (durabilityOrb != null && durabilityOrb != this && !durabilityOrb.entityData.get(DATA_RETURNING)
+                && !durabilityOrb.isRemoved()) {
+            durabilityOrb.beginRecovery();
+        }
+        if (!entityData.get(DATA_RETURNING) && !isRemoved()) beginRecovery();
+    }
 
+    private void applyPaidCast(CastState state, Vec3 pos, BlockPos blockPos, Direction face) {
         // Apply ballistic modifiers to this orb
         if (state.airBrake) {
             setDeltaMovement(getDeltaMovement().scale(0.35));
@@ -602,16 +782,6 @@ public class EchoBounceOrbEntity extends Projectile {
         }
 
         executeCastState(state, pos, blockPos, face);
-
-        // If durability reached 0 after casting, immediately settle recovery
-        if (cost > 0 && durabilityOrb != null && durabilityOrb.stats.getDurability() <= 0) {
-            if (!durabilityOrb.entityData.get(DATA_RETURNING) && !durabilityOrb.isRemoved()) {
-                durabilityOrb.beginRecovery();
-            }
-            if (this != durabilityOrb && !entityData.get(DATA_RETURNING) && !isRemoved()) {
-                beginRecovery();
-            }
-        }
     }
 
     @Override
@@ -625,8 +795,14 @@ public class EchoBounceOrbEntity extends Projectile {
         if (!deckEngine.getOnHitTriggers().isEmpty()) {
             List<CastState> triggers = new ArrayList<>(deckEngine.getOnHitTriggers());
             deckEngine.getOnHitTriggers().clear();
-            for (CastState cs : triggers) {
-                executeCastState(cs, result.getLocation(), hit.blockPosition(), Direction.UP);
+            Vec3 previousRadarVelocity = radarCastVelocity;
+            radarCastVelocity = getDeltaMovement();
+            try {
+                for (CastState cs : triggers) {
+                    executeCastState(cs, result.getLocation(), hit.blockPosition(), Direction.UP);
+                }
+            } finally {
+                radarCastVelocity = previousRadarVelocity;
             }
         }
     }
@@ -640,7 +816,8 @@ public class EchoBounceOrbEntity extends Projectile {
             default -> 0;
         };
         if (count <= 0) return;
-        if (getOwner() != null && OrbRecoverySavedData.getActiveOrbCount(getOwner().getUUID()) + count > OrbRecoverySavedData.getMaxActiveOrbsPerPlayer()) {
+        if (ownerUuid != null && OrbRecoverySavedData.getActiveOrbCount(ownerUuid) + count
+                > OrbRecoverySavedData.getMaxActiveOrbsPerPlayer()) {
             return;
         }
 
@@ -661,6 +838,8 @@ public class EchoBounceOrbEntity extends Projectile {
             child.setOwner(getOwner());
             child.setPos(pos.x, pos.y, pos.z);
             child.stats = childStats;
+            child.ownerUuid = ownerUuid;
+            child.entityData.set(DATA_FLUID_PASS, passesFluid());
             child.splitGeneration = this.splitGeneration + 1;
             child.parentOrbUuid = this.parentOrbUuid != null ? this.parentOrbUuid : this.getUUID();
             child.rootOrbUuid = this.rootOrbUuid;
@@ -673,13 +852,13 @@ public class EchoBounceOrbEntity extends Projectile {
             child.phaseThroughTicks = this.phaseThroughTicks;
             child.entityData.set(DATA_VISUAL_VARIANT, getVisualVariant());
             child.entityData.set(DATA_RING_COLOR, child.deckEngine.peekNextRuneColor(childStats));
-            child.entityData.set(DATA_HITBOX_SIZE, Math.max(0.08f, childStats.getHitboxSize() * 0.8f));
+            child.entityData.set(DATA_HITBOX_SIZE, OrbStats.BASE_HITBOX_SIZE * SPLIT_HITBOX_SCALE);
             child.refreshDimensions();
 
             double angle = (2.0 * Math.PI * i) / count;
             Vec3 offset = new Vec3(Math.cos(angle) * 0.4, 0.25, Math.sin(angle) * 0.4);
             child.setDeltaMovement(baseVel.normalize().add(offset).normalize().scale(speed * 0.9));
-            level().addFreshEntity(child);
+            if (!level().addFreshEntity(child)) continue;
 
             if (this.splitGeneration == 0) {
                 this.childOrbUuids.add(child.getUUID());
@@ -696,10 +875,11 @@ public class EchoBounceOrbEntity extends Projectile {
     protected void executeCastState(CastState state, Vec3 pos, BlockPos blockPos, Direction face) {
         // Also enforce the restriction on echo payloads loaded from older saves.
         state.oreOnly |= deckEngine.hasModifier("mod_ore_filter");
-        RuneExecutor.execute(this, state, pos, blockPos, face);
+        RuneExecutor.execute(this, state, pos, blockPos, face,
+                radarCastVelocity != null ? radarCastVelocity : getDeltaMovement());
         if (!level().isClientSide && !state.nestedOrbs.isEmpty()) {
             for (CastState.NestedOrbEntry entry : state.nestedOrbs) {
-                if (launchedNestedSlots.add(entry.slotIndex())) {
+                if (!launchedNestedSlots.contains(entry.slotIndex())) {
                     launchNestedOrb(entry.slotIndex(), entry.stack(), pos);
                 }
             }
@@ -715,21 +895,9 @@ public class EchoBounceOrbEntity extends Projectile {
             level().playSound(null, pos.x, pos.y, pos.z, SoundEvents.NOTE_BLOCK_BASS.get(), SoundSource.PLAYERS, 0.6f, 0.5f);
             return;
         }
-        OrbStats childBaseStats = orbItem.getOrCreateStats(nestedStack);
-
-        spentNestedBounces++;
-
-        boolean hostPreservesNested = stats.getRecoveryMode() == OrbStats.RecoveryMode.DROP
-                || stats.getRecoveryMode() == OrbStats.RecoveryMode.RETURN
-                || stats.getRecoveryMode() == OrbStats.RecoveryMode.TELEPORT
-                || stats.getRecoveryMode() == OrbStats.RecoveryMode.TETHER;
-
-        // Only remove from host sourceStack if host does not preserve nested orbs on recovery
-        if (!hostPreservesNested && !sourceStack.isEmpty()) {
-            OrbStats hostBase = OrbStats.fromItemStack(sourceStack);
-            hostBase.clearNestedOrbAt(slotIndex);
-            hostBase.saveToItemStack(sourceStack);
-        }
+        if (ownerUuid != null && OrbRecoverySavedData.getActiveOrbCount(ownerUuid)
+                >= OrbRecoverySavedData.getMaxActiveOrbsPerPlayer()) return;
+        OrbStats childBaseStats = orbItem.getOrCreateStats(nestedStack.copy());
 
         OrbStats effectiveChild = OrbDeckEngine.computeEffectiveStats(childBaseStats);
         // Apply 0.95x height/speed attenuation to nested orbs
@@ -752,23 +920,37 @@ public class EchoBounceOrbEntity extends Projectile {
                 nestedEntity.sourceDimension = null;
             }
         }
+        nestedEntity.ownerUuid = ownerUuid;
         nestedEntity.rootOrbUuid = this.rootOrbUuid != null ? this.rootOrbUuid
                 : (this.parentOrbUuid != null ? this.parentOrbUuid : this.getUUID());
         Vec3 dir = getDeltaMovement().lengthSqr() > 1e-4 ? getDeltaMovement() : new Vec3(0.0, 0.35, 0.0);
         nestedEntity.launchInDirection(dir, effectiveChild);
-        level().addFreshEntity(nestedEntity);
-        this.childOrbUuids.add(nestedEntity.getUUID());
+        if (!level().addFreshEntity(nestedEntity)) return;
+
+        // Commit only on successful spawn; quota/event rejection leaves the slot and budget untouched.
+        spentNestedBounces++;
+        launchedNestedSlots.add(slotIndex);
+        childOrbUuids.add(nestedEntity.getUUID());
+        if (!stats.getRecoveryMode().preservesOrbOnUnload()
+                && stats.getRecoveryMode() != OrbStats.RecoveryMode.TETHER && !sourceStack.isEmpty()) {
+            OrbStats hostBase = OrbStats.fromItemStack(sourceStack);
+            hostBase.clearNestedOrbAt(slotIndex);
+            hostBase.saveToItemStack(sourceStack);
+        }
     }
 
     private void syncTether(boolean finished) {
         if (stats.getRecoveryMode() == OrbStats.RecoveryMode.TETHER && level() instanceof ServerLevel sl) {
             var tethers = OrbTethers.get(sl);
-            tethers.update(getUUID(), stats.getDurability(), finished);
-            if (getOwner() instanceof ServerPlayer player) {
+            tethers.update(flightUuid(), stats.getDurability(), finished);
+            ServerPlayer player = ownerUuid == null ? null : sl.getServer().getPlayerList().getPlayer(ownerUuid);
+            if (player != null) {
                 var inv = player.getInventory();
                 for (int i = 0; i < inv.getContainerSize(); i++) tethers.refresh(sl, inv.getItem(i));
-            } else if (sourceBlockPos != null && sl.hasChunkAt(sourceBlockPos)
-                    && sl.getBlockEntity(sourceBlockPos) instanceof net.minecraft.world.Container source) {
+            }
+            ServerLevel sourceLevel = sourceDimension == null ? sl : sl.getServer().getLevel(sourceDimension);
+            if (sourceLevel != null && sourceBlockPos != null && sourceLevel.hasChunkAt(sourceBlockPos)
+                    && sourceLevel.getBlockEntity(sourceBlockPos) instanceof net.minecraft.world.Container source) {
                 for (int i = 0; i < source.getContainerSize(); i++) tethers.refresh(sl, source.getItem(i));
                 source.setChanged();
             }
@@ -776,8 +958,13 @@ public class EchoBounceOrbEntity extends Projectile {
     }
 
     private void beginRecovery() {
-        if (!(level() instanceof ServerLevel server) || recoveryStarted) return;
+        if (!(level() instanceof ServerLevel server) || recoveryStarted || isRemoved()) return;
         recoveryStarted = true;
+        if (OrbRecoverySavedData.get(server.getServer()).isFlightSettled(flightUuid())) {
+            recoveredSafely = true;
+            discard();
+            return;
+        }
         OrbEffects.recall(server, position(), getVisualVariant());
 
         // Fire deathrattles
@@ -791,250 +978,152 @@ public class EchoBounceOrbEntity extends Projectile {
 
         // Recall and clear all active split/nested child orbs
         OrbStats.RecoveryMode hostMode = stats.getRecoveryMode();
-        recallChildOrbs();
+        recallChildOrbs(true);
         settleBackpackNestedOrbs(hostMode);
 
-        if (hostMode == OrbStats.RecoveryMode.TETHER) {
-            syncTether(true);
-            if (getOwner() instanceof ServerPlayer player && player.isAlive()) {
-                carriedItems.forEach(item -> OrbRecoverySavedData.giveOrDrop(player, item));
-                carriedItems.clear();
-            } else if (sourceBlockPos != null && server.hasChunkAt(sourceBlockPos) && !carriedItems.isEmpty()) {
-                returnItemsToSourceBlock(server, sourceBlockPos, List.copyOf(carriedItems));
-                carriedItems.clear();
-            }
-        }
-
-        if (splitGeneration > 0 || hostMode == OrbStats.RecoveryMode.NONE || hostMode == OrbStats.RecoveryMode.TETHER) {
-            for (ItemStack carried : carriedItems) {
-                if (!carried.isEmpty()) {
-                    ItemEntity drop = new ItemEntity(level(), getX(), getY(), getZ(), carried);
-                    drop.setDefaultPickUpDelay();
-                    level().addFreshEntity(drop);
-                }
-            }
-            carriedItems.clear();
-            recoveredSafely = true;
-            discard();
-            return;
-        }
-
-        saveDurabilityToSourceStack();
-
-        switch (stats.getRecoveryMode()) {
-            case DROP -> {
-                dropOrbAndCarriedItems();
-                recoveredSafely = true;
-                discard();
-            }
-            case RETURN -> {
-                this.noPhysics = true;
-                this.entityData.set(DATA_RETURNING, true);
-            }
-            case TELEPORT -> {
-                if (getOwner() instanceof ServerPlayer sp && sp.isAlive() && sp.level() == level()) {
-                    OrbRecoverySavedData.giveOrDrop(sp, sourceStack.copy());
-                    for (ItemStack carried : carriedItems) {
-                        OrbRecoverySavedData.giveOrDrop(sp, carried);
-                    }
-                    carriedItems.clear();
-                    if (level() instanceof ServerLevel sl) {
-                        sl.sendParticles(ParticleTypes.PORTAL, getX(), getY(), getZ(), 18, 0.2, 0.2, 0.2, 0.1);
-                    }
-                    level().playSound(null, sp.getX(), sp.getY(), sp.getZ(), SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 0.6f, 1.3f);
-                    recoveredSafely = true;
-                    discard();
-                } else if (sourceBlockPos != null && level() instanceof ServerLevel sl && sl.getServer() != null) {
-                    ServerLevel targetLevel = sourceDimension != null ? sl.getServer().getLevel(sourceDimension) : sl;
-                    if (targetLevel != null) {
-                        returnItemsToSourceBlock(targetLevel, sourceBlockPos, collectAllRecoveryItems());
-                        sl.sendParticles(ParticleTypes.PORTAL, getX(), getY(), getZ(), 18, 0.2, 0.2, 0.2, 0.1);
-                        targetLevel.sendParticles(ParticleTypes.PORTAL,
-                                sourceBlockPos.getX() + 0.5, sourceBlockPos.getY() + 0.5, sourceBlockPos.getZ() + 0.5,
-                                18, 0.25, 0.25, 0.25, 0.1);
-                        targetLevel.playSound(null, sourceBlockPos, SoundEvents.ENDERMAN_TELEPORT, SoundSource.BLOCKS, 0.6f, 1.3f);
-                        recoveredSafely = true;
-                    } else {
-                        dropOrbAndCarriedItems();
-                        recoveredSafely = true;
-                    }
-                    discard();
-                } else {
-                    backupToSavedData();
-                    discard();
-                }
-            }
-            case DESTROY -> {
-                destroyOrbAndSalvage();
-                recoveredSafely = true;
-                discard();
-            }
-            default -> {
-                recoveredSafely = true;
-                discard();
-            }
+        prepareRecoveryBatch(splitGeneration == 0 && hostMode.preservesOrbOnUnload(),
+                splitGeneration == 0 && hostMode == OrbStats.RecoveryMode.DESTROY);
+        if (splitGeneration == 0 && hostMode == OrbStats.RecoveryMode.RETURN) {
+            this.noPhysics = true;
+            this.entityData.set(DATA_RETURNING, true);
+        } else {
+            finishRecovery(server);
         }
     }
 
+    private void finishRecovery(ServerLevel server) {
+        var data = OrbRecoverySavedData.get(server.getServer());
+        var mode = stats.getRecoveryMode();
+        boolean tether = mode == OrbStats.RecoveryMode.TETHER;
+        boolean teleport = splitGeneration == 0 && mode == OrbStats.RecoveryMode.TELEPORT;
+        boolean returning = splitGeneration == 0 && mode == OrbStats.RecoveryMode.RETURN;
+        boolean destroying = isSelfDestructing();
+        if (tether) syncTether(true);
+
+        ServerPlayer player = null;
+        ServerLevel source = null;
+        boolean deliverInWorld = true;
+        if (mailOnlyRecovery || tether || teleport || returning) {
+            if (!mailOnlyRecovery && getOwner() instanceof ServerPlayer candidate
+                    && candidate.isAlive() && candidate.level() == server) player = candidate;
+            if (!mailOnlyRecovery && player == null && sourceBlockPos != null) {
+                ServerLevel target = sourceDimension == null ? server : server.getServer().getLevel(sourceDimension);
+                if (target != null && target.hasChunkAt(sourceBlockPos)) source = target;
+            }
+            // Prefer insurance for an absent recipient; without any address, drop at the orb.
+            deliverInWorld = player != null || source != null || ownerUuid == null && sourceBlockPos == null;
+        }
+
+        pendingRecoveryItems = data.latestRecoveryBatch(flightUuid(), pendingRecoveryItems);
+        boolean hadAssets = !pendingRecoveryItems.isEmpty();
+        Vec3 dropPos = player != null ? player.position() : source != null ? Vec3.atCenterOf(sourceBlockPos) : position();
+        if (hadAssets && deliverInWorld && destroying) {
+            dropPos = OrbRecoverySavedData.findSafeDropPos(server, blockPosition());
+            deliverInWorld = dropPos != null;
+        }
+        if (hadAssets && deliverInWorld) {
+            ServerLevel target = source == null ? server : source;
+            List<ItemStack> remainder = new ArrayList<>();
+            boolean deliveredAny = false;
+            for (ItemStack stack : pendingRecoveryItems) {
+                ItemStack rest = player != null ? OrbRecoverySavedData.insertIntoPlayer(player, stack)
+                        : source != null ? OrbRecoverySavedData.insertIntoSource(source, sourceBlockPos, stack) : stack;
+                if (OrbRecoverySavedData.tryDrop(target, dropPos, rest, player != null, destroying)) rest = ItemStack.EMPTY;
+                if (!rest.isEmpty()) remainder.add(rest);
+                deliveredAny |= rest.getCount() < stack.getCount();
+            }
+            pendingRecoveryItems = remainder;
+            // Persist a partially delivered transaction, so a stale chunk cannot recreate the amounts already sent.
+            if (deliveredAny && !remainder.isEmpty()) data.recordPartialDelivery(flightUuid(), remainder);
+        }
+        if (!pendingRecoveryItems.isEmpty()) {
+            // Direct delivery was rejected: players can fall back to their persistent mailbox.
+            // A loaded ownerless source/drop instead retains its entity and exact remainder for retry.
+            if (ownerUuid != null) {
+                if (!data.storeForPlayer(ownerUuid, flightUuid(), pendingRecoveryItems)) return;
+            } else if ((deliverInWorld && !destroying) || !storeRecoveryBatch(data)) {
+                return;
+            }
+        } else if (hadAssets || tether || data.hasPartialDelivery(flightUuid())) {
+            data.claimFlight(flightUuid());
+        }
+
+        if (teleport && (player != null || source != null)) {
+            server.sendParticles(ParticleTypes.PORTAL, getX(), getY(), getZ(), 18, 0.2, 0.2, 0.2, 0.1);
+            if (player != null) {
+                server.playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.ENDERMAN_TELEPORT,
+                        SoundSource.PLAYERS, 0.6f, 1.3f);
+            } else {
+                Vec3 center = Vec3.atCenterOf(sourceBlockPos);
+                source.sendParticles(ParticleTypes.PORTAL, center.x, center.y, center.z, 18, 0.25, 0.25, 0.25, 0.1);
+                source.playSound(null, sourceBlockPos, SoundEvents.ENDERMAN_TELEPORT, SoundSource.BLOCKS, 0.6f, 1.3f);
+            }
+        } else if (returning && (player != null || source != null)) {
+            Vec3 center = player != null ? player.position() : Vec3.atCenterOf(sourceBlockPos);
+            (source == null ? server : source).playSound(null, center.x, center.y, center.z,
+                    SoundEvents.ITEM_PICKUP, player != null ? SoundSource.PLAYERS : SoundSource.BLOCKS, 0.6f, 1.2f);
+        } else if (mode == OrbStats.RecoveryMode.DESTROY && !mailOnlyRecovery) {
+            server.sendParticles(ParticleTypes.ENCHANT, getX(), getY(), getZ(), 24, 0.35, 0.35, 0.35, 0.1);
+            server.sendParticles(ParticleTypes.END_ROD, getX(), getY(), getZ(), 8, 0.2, 0.2, 0.2, 0.02);
+            server.playSound(null, getX(), getY(), getZ(), SoundEvents.AMETHYST_BLOCK_BREAK, SoundSource.PLAYERS, 0.8f, 0.7f);
+        }
+        pendingRecoveryItems = null;
+        recoveredSafely = true;
+        discard();
+    }
+
     private void settleBackpackNestedOrbs(OrbStats.RecoveryMode hostMode) {
-        if (hostMode == OrbStats.RecoveryMode.TETHER || hostMode.preservesOrbOnUnload() || sourceStack.isEmpty()) return;
+        // DESTROY moves unlaunched nested orbs into its recovery batch instead of clearing them here.
+        if (hostMode != OrbStats.RecoveryMode.NONE || sourceStack.isEmpty()) return;
         OrbStats hostBase = OrbStats.fromItemStack(sourceStack);
         if (hostBase.settleNestedOrbs(hostMode)) hostBase.saveToItemStack(sourceStack);
     }
 
-    private void recallChildOrbs() {
+    private void recallChildOrbs(boolean triggerDeathrattles) {
         if (childOrbUuids.isEmpty() || !(level() instanceof ServerLevel sl)) {
             return;
         }
         List<UUID> pending = new ArrayList<>(childOrbUuids);
         childOrbUuids.clear();
+        var data = OrbRecoverySavedData.get(sl.getServer());
         for (UUID childId : pending) {
             if (sl.getEntity(childId) instanceof EchoBounceOrbEntity child && !child.isRemoved()) {
+                if (data.isFlightSettled(child.flightUuid())) {
+                    child.recoveredSafely = true;
+                    child.discard();
+                    continue;
+                }
+                // A child already settling owns its own persisted remainder. Do not transfer stale cargo.
+                if (child.pendingRecoveryItems != null || data.hasPartialDelivery(child.flightUuid())) continue;
                 if (!child.carriedItems.isEmpty()) {
                     this.carriedItems.addAll(child.carriedItems);
                     child.carriedItems.clear();
                 }
-                child.beginRecovery();
+                if (triggerDeathrattles) child.beginRecovery();
+                else child.discard();
             }
         }
     }
 
     private void tickReturning() {
-        if (level().isClientSide) return;
-        Entity owner = getOwner();
-        if (owner instanceof ServerPlayer sp) {
-            if (!sp.isAlive() || sp.level() != level()) {
-                backupToSavedData();
-                discard();
-                return;
-            }
-            Vec3 target = sp.getEyePosition().subtract(0, 0.3, 0);
-            Vec3 diff = target.subtract(position());
-            double dist = diff.length();
-            if (dist < 1.35 || tickCount > 800) {
-                saveDurabilityToSourceStack();
-                OrbRecoverySavedData.giveOrDrop(sp, sourceStack.copy());
-                for (ItemStack carried : carriedItems) {
-                    OrbRecoverySavedData.giveOrDrop(sp, carried);
-                }
-                carriedItems.clear();
-                level().playSound(null, sp.getX(), sp.getY(), sp.getZ(), SoundEvents.ITEM_PICKUP, SoundSource.PLAYERS, 0.6f, 1.2f);
-                recoveredSafely = true;
-                discard();
-                return;
-            }
-            Vec3 move = diff.normalize().scale(Math.min(1.6, Math.max(0.7, dist * 0.25)));
-            setDeltaMovement(move);
-            setPos(position().add(move));
+        if (!(level() instanceof ServerLevel server)) return;
+        Vec3 target = null;
+        if (getOwner() instanceof ServerPlayer player && player.isAlive() && player.level() == server) {
+            target = player.getEyePosition().subtract(0, 0.3, 0);
+        } else if (sourceBlockPos != null && (sourceDimension == null || sourceDimension.equals(server.dimension()))
+                && server.hasChunkAt(sourceBlockPos)) {
+            target = Vec3.atCenterOf(sourceBlockPos);
+        }
+        Vec3 diff = target == null ? Vec3.ZERO : target.subtract(position());
+        double dist = diff.length();
+        if (dist < 1.35 || tickCount > 800) {
+            setDeltaMovement(Vec3.ZERO);
+            finishRecovery(server);
             return;
         }
-
-        if (sourceBlockPos != null && level() instanceof ServerLevel sl && (sourceDimension == null || sourceDimension.equals(sl.dimension()))) {
-            Vec3 target = Vec3.atCenterOf(sourceBlockPos);
-            Vec3 diff = target.subtract(position());
-            double dist = diff.length();
-            if (dist < 1.35 || tickCount > 800) {
-                saveDurabilityToSourceStack();
-                returnItemsToSourceBlock(sl, sourceBlockPos, collectAllRecoveryItems());
-                sl.playSound(null, sourceBlockPos, SoundEvents.ITEM_PICKUP, SoundSource.BLOCKS, 0.6f, 1.2f);
-                recoveredSafely = true;
-                discard();
-                return;
-            }
-            Vec3 move = diff.normalize().scale(Math.min(1.6, Math.max(0.7, dist * 0.25)));
-            setDeltaMovement(move);
-            setPos(position().add(move));
-            return;
-        }
-
-        dropOrbAndCarriedItems();
-        recoveredSafely = true;
-        discard();
-    }
-
-    private List<ItemStack> collectAllRecoveryItems() {
-        List<ItemStack> items = new ArrayList<>();
-        if (!sourceStack.isEmpty()) {
-            items.add(sourceStack.copy());
-        }
-        items.addAll(carriedItems);
-        carriedItems.clear();
-        return items;
-    }
-
-    private void returnItemsToSourceBlock(ServerLevel targetLevel, BlockPos targetPos, List<ItemStack> items) {
-        BlockEntity be = targetLevel.getBlockEntity(targetPos);
-        List<ItemStack> remaining = new ArrayList<>();
-        if (be != null) {
-            var handlerOpt = be.getCapability(ForgeCapabilities.ITEM_HANDLER).resolve();
-            if (handlerOpt.isPresent()) {
-                IItemHandler handler = handlerOpt.get();
-                for (ItemStack stack : items) {
-                    if (stack.isEmpty()) continue;
-                    ItemStack rem = ItemHandlerHelper.insertItemStacked(handler, stack.copy(), false);
-                    if (!rem.isEmpty()) {
-                        remaining.add(rem);
-                    }
-                }
-            } else {
-                remaining.addAll(items);
-            }
-        } else {
-            remaining.addAll(items);
-        }
-        Vec3 dropPos = Vec3.atCenterOf(targetPos);
-        for (ItemStack rem : remaining) {
-            if (!rem.isEmpty()) {
-                ItemEntity drop = new ItemEntity(targetLevel, dropPos.x, dropPos.y, dropPos.z, rem);
-                drop.setDefaultPickUpDelay();
-                targetLevel.addFreshEntity(drop);
-            }
-        }
-    }
-
-    private void dropOrbAndCarriedItems() {
-        if (!sourceStack.isEmpty()) {
-            ItemEntity drop = new ItemEntity(level(), getX(), getY(), getZ(), sourceStack.copy());
-            drop.setDefaultPickUpDelay();
-            level().addFreshEntity(drop);
-        }
-        for (ItemStack carried : carriedItems) {
-            if (!carried.isEmpty()) {
-                level().addFreshEntity(new ItemEntity(level(), getX(), getY(), getZ(), carried));
-            }
-        }
-        carriedItems.clear();
-    }
-
-    /**
-     * DESTROY recovery: the orb itself is consumed, carried items are ejected safely,
-     * and amethyst shards are salvaged from the remaining durability (250 durability
-     * per shard, capped at 4 to avoid turning a full orb into a net-positive recipe).
-     */
-    private void destroyOrbAndSalvage() {
-        for (ItemStack carried : carriedItems) {
-            if (!carried.isEmpty()) {
-                ItemEntity drop = new ItemEntity(level(), getX(), getY(), getZ(), carried);
-                drop.setDefaultPickUpDelay();
-                level().addFreshEntity(drop);
-            }
-        }
-        carriedItems.clear();
-
-        int shards = stats.getDestroyShardYield();
-        if (shards > 0) {
-            ItemEntity salvage = new ItemEntity(level(), getX(), getY(), getZ(),
-                    new ItemStack(Items.AMETHYST_SHARD, shards));
-            salvage.setDefaultPickUpDelay();
-            level().addFreshEntity(salvage);
-        }
-
-        if (level() instanceof ServerLevel sl) {
-            sl.sendParticles(ParticleTypes.ENCHANT, getX(), getY(), getZ(), 24, 0.35, 0.35, 0.35, 0.1);
-            sl.sendParticles(ParticleTypes.END_ROD, getX(), getY(), getZ(), 8, 0.2, 0.2, 0.2, 0.02);
-        }
-        level().playSound(null, getX(), getY(), getZ(),
-                SoundEvents.AMETHYST_BLOCK_BREAK, SoundSource.PLAYERS, 0.8f, 0.7f);
+        Vec3 move = diff.normalize().scale(Math.min(1.6, Math.max(0.7, dist * 0.25)));
+        setDeltaMovement(move);
+        setPos(position().add(move));
     }
 
     private EntityHitResult findHitEntity(Vec3 start, Vec3 end) {
@@ -1113,15 +1202,40 @@ public class EchoBounceOrbEntity extends Projectile {
         this.ownerHomingActive = true;
     }
 
-    @Nullable
+    private EchoBounceOrbEntity signalMemory() {
+        EchoBounceOrbEntity mother = splitGeneration > 0 ? findFlightOrb(parentOrbUuid) : null;
+        return mother == null ? this : mother;
+    }
+
     public int getLastSampledSignal() {
-        return lastSampledSignal;
+        return signalMemory().lastSampledSignal;
+    }
+
+    public int getRedstonePulseStrength() {
+        var memory = signalMemory();
+        return memory.hasSampledSignal ? memory.lastSampledSignal : 15;
     }
 
     public void setLastSampledSignal(int strength) {
-        lastSampledSignal = Mth.clamp(strength, 0, 15);
+        var memory = signalMemory();
+        memory.lastSampledSignal = Mth.clamp(strength, 0, 15);
+        memory.hasSampledSignal = true;
     }
 
+    public void amplifyCurrentSpeed(float powerMultiplier) {
+        if (!Float.isFinite(powerMultiplier) || powerMultiplier <= 0) return;
+        // A hovered ball is stationary but has a saved velocity to apply when released.
+        boolean hovering = hoverTicksRemaining > 0;
+        Vec3 speed = hovering ? savedHoverVelocity : getDeltaMovement();
+        Vec3 accelerated = speed.scale(1.0 + 0.10 * powerMultiplier);
+        if (accelerated.lengthSqr() > MAX_SPEED * MAX_SPEED) {
+            accelerated = accelerated.normalize().scale(MAX_SPEED);
+        }
+        if (hovering) savedHoverVelocity = accelerated;
+        else setDeltaMovement(accelerated);
+    }
+
+    @Nullable
     public BlockPos getSourceBlockPos() {
         return sourceBlockPos;
     }
@@ -1152,6 +1266,35 @@ public class EchoBounceOrbEntity extends Projectile {
             tag.putString("SourceDimension", sourceDimension.location().toString());
         }
         tag.putBoolean("Returning", entityData.get(DATA_RETURNING));
+        if (pendingRecoveryItems != null) {
+            ListTag pending = new ListTag();
+            pendingRecoveryItems.forEach(stack -> pending.add(stack.save(new CompoundTag())));
+            tag.put("PendingRecoveryItems", pending);
+            tag.putBoolean("MailOnlyRecovery", mailOnlyRecovery);
+        }
+        tag.putBoolean("RecoveryStarted", recoveryStarted);
+        tag.putInt("FlightAge", tickCount);
+        if (ownerUuid != null) tag.putUUID("OwnerUuid", ownerUuid);
+        tag.putUUID("FlightUuid", flightUuid());
+        tag.putFloat("HitboxSize", getHitboxSize());
+        tag.putInt("HoverTicksRemaining", hoverTicksRemaining);
+        CompoundTag hoverVelocity = new CompoundTag();
+        hoverVelocity.putDouble("X", savedHoverVelocity.x);
+        hoverVelocity.putDouble("Y", savedHoverVelocity.y);
+        hoverVelocity.putDouble("Z", savedHoverVelocity.z);
+        tag.put("SavedHoverVelocity", hoverVelocity);
+        tag.putInt("PhaseThroughTicks", phaseThroughTicks);
+        tag.putBoolean("HomingActive", homingActive);
+        tag.putBoolean("OwnerHomingActive", ownerHomingActive);
+        tag.putBoolean("TrackMotherActive", trackMotherActive);
+        tag.putBoolean("GroundHugActive", groundHugActive);
+        tag.putLong("LastBounceTick", lastBounceTick);
+        tag.putInt("LastSampledSignal", lastSampledSignal);
+        tag.putBoolean("HasSampledSignal", hasSampledSignal);
+        tag.putIntArray("LaunchedNestedSlots", launchedNestedSlots.stream().mapToInt(Integer::intValue).sorted().toArray());
+        ListTag children = new ListTag();
+        childOrbUuids.forEach(id -> children.add(NbtUtils.createUUID(id)));
+        tag.put("ChildOrbUuids", children);
 
         ListTag carriedTag = new ListTag();
         for (ItemStack s : carriedItems) {
@@ -1163,16 +1306,16 @@ public class EchoBounceOrbEntity extends Projectile {
     @Override
     protected void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
-        if (tag.contains("SourceStack", Tag.TAG_COMPOUND)) {
-            sourceStack = ItemStack.of(tag.getCompound("SourceStack"));
-        }
+        sourceStack = ItemStack.of(tag.getCompound("SourceStack"));
+        ownerUuid = tag.hasUUID("OwnerUuid") ? tag.getUUID("OwnerUuid")
+                : tag.hasUUID("Owner") ? tag.getUUID("Owner") : null;
+        flightUuid = tag.hasUUID("FlightUuid") ? tag.getUUID("FlightUuid") : getUUID();
         entityData.set(DATA_VISUAL_VARIANT, tag.contains("VisualVariant") ? tag.getInt("VisualVariant")
                 : OrbVisuals.variantOf(sourceStack));
         impactTargetUuid = tag.hasUUID("ImpactTarget") ? tag.getUUID("ImpactTarget") : null;
         if (tag.contains("OrbStats", Tag.TAG_COMPOUND)) {
             stats.load(tag.getCompound("OrbStats"));
-            entityData.set(DATA_HITBOX_SIZE, stats.getHitboxSize());
-            refreshDimensions();
+            entityData.set(DATA_FLUID_PASS, stats.getFluidMode() == OrbStats.FluidMode.PASS);
         }
         deckEngine.initFromStats(stats, level().random, false);
         if (tag.contains("DeckEngine", Tag.TAG_COMPOUND)) {
@@ -1180,10 +1323,41 @@ public class EchoBounceOrbEntity extends Projectile {
         }
         entityData.set(DATA_RING_COLOR, deckEngine.peekNextRuneColor(stats));
         orbImmune = deckEngine.hasModifier("mod_orb_immune") || stats.getNonEmptyRunes().contains("mod_orb_immune");
-        groundHugActive = deckEngine.hasModifier("ground_hug") || stats.getNonEmptyRunes().contains("ground_hug");
+        groundHugActive = tag.contains("GroundHugActive") ? tag.getBoolean("GroundHugActive")
+                : deckEngine.hasModifier("ground_hug") || stats.getNonEmptyRunes().contains("ground_hug");
         bounceCount = tag.getInt("BounceCount");
         spentNestedBounces = tag.getInt("SpentNestedBounces");
         splitGeneration = tag.getInt("SplitGeneration");
+        float size = OrbStats.BASE_HITBOX_SIZE;
+        if (splitGeneration > 0) {
+            size *= SPLIT_HITBOX_SCALE;
+            if (tag.contains("HitboxSize", Tag.TAG_ANY_NUMERIC) && Float.isFinite(tag.getFloat("HitboxSize"))) {
+                size = OrbStats.clampHitboxSize(tag.getFloat("HitboxSize"));
+            }
+        }
+        entityData.set(DATA_HITBOX_SIZE, size);
+        refreshDimensions();
+        hoverTicksRemaining = Math.max(0, tag.getInt("HoverTicksRemaining"));
+        CompoundTag hoverVelocity = tag.getCompound("SavedHoverVelocity");
+        savedHoverVelocity = new Vec3(hoverVelocity.getDouble("X"), hoverVelocity.getDouble("Y"), hoverVelocity.getDouble("Z"));
+        entityData.set(DATA_HOVERING, hoverTicksRemaining > 0);
+        phaseThroughTicks = Math.max(0, tag.getInt("PhaseThroughTicks"));
+        homingActive = tag.getBoolean("HomingActive");
+        ownerHomingActive = tag.getBoolean("OwnerHomingActive");
+        trackMotherActive = tag.getBoolean("TrackMotherActive");
+        lastBounceTick = tag.contains("LastBounceTick", Tag.TAG_ANY_NUMERIC) ? tag.getLong("LastBounceTick") : -100L;
+        lastSampledSignal = Mth.clamp(tag.getInt("LastSampledSignal"), 0, 15);
+        // Old saves used zero for both an absent sample and a real zero sample.
+        hasSampledSignal = tag.contains("HasSampledSignal", Tag.TAG_BYTE)
+                ? tag.getBoolean("HasSampledSignal") : lastSampledSignal != 0;
+        launchedNestedSlots.clear();
+        for (int slot : tag.getIntArray("LaunchedNestedSlots")) {
+            if (slot >= 0 && slot < stats.getCapacity()) launchedNestedSlots.add(slot);
+        }
+        childOrbUuids.clear();
+        for (Tag id : tag.getList("ChildOrbUuids", Tag.TAG_INT_ARRAY)) {
+            if (((net.minecraft.nbt.IntArrayTag) id).size() == 4) childOrbUuids.add(NbtUtils.loadUUID(id));
+        }
         parentOrbUuid = tag.hasUUID("ParentOrbUuid") ? tag.getUUID("ParentOrbUuid") : null;
         rootOrbUuid = tag.hasUUID("RootOrbUuid") ? tag.getUUID("RootOrbUuid") : null;
         sourceBlockPos = tag.contains("SourceBlockPos", Tag.TAG_COMPOUND)
@@ -1192,14 +1366,29 @@ public class EchoBounceOrbEntity extends Projectile {
         sourceDimension = tag.contains("SourceDimension", Tag.TAG_STRING)
                 ? ResourceKey.create(Registries.DIMENSION, new ResourceLocation(tag.getString("SourceDimension")))
                 : null;
-        entityData.set(DATA_RETURNING, tag.getBoolean("Returning"));
-        recoveryStarted = tag.getBoolean("Returning");
+        boolean returning = tag.getBoolean("Returning");
+        entityData.set(DATA_RETURNING, returning);
+        noPhysics = returning;
+        recoveryStarted = returning || tag.getBoolean("RecoveryStarted");
+        pendingRecoveryItems = null;
+        mailOnlyRecovery = tag.getBoolean("MailOnlyRecovery");
+        tickCount = Math.max(0, tag.getInt("FlightAge"));
 
         carriedItems.clear();
         ListTag carriedTag = tag.getList("CarriedItems", Tag.TAG_COMPOUND);
         for (int i = 0; i < carriedTag.size(); i++) {
             ItemStack s = ItemStack.of(carriedTag.getCompound(i));
             if (!s.isEmpty()) carriedItems.add(s);
+        }
+        if (tag.contains("PendingRecoveryItems", Tag.TAG_LIST)) {
+            pendingRecoveryItems = new ArrayList<>();
+            for (Tag value : tag.getList("PendingRecoveryItems", Tag.TAG_COMPOUND)) {
+                ItemStack item = ItemStack.of((CompoundTag) value);
+                if (!item.isEmpty()) pendingRecoveryItems.add(item);
+            }
+            recoveryStarted = true;
+        } else if (returning || tag.getBoolean("PendingTeleportRecovery")) {
+            prepareRecoveryBatch(true, false);
         }
     }
 

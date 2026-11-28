@@ -45,7 +45,7 @@ public record RuneDefinition(
     /**
      * True when two copies conflict regardless of grid position (same name, or the
      * same global exclusive group such as RECOVERY/FLUID). Split conflicts are local
-     * to one MAIN rune's 3x3 neighborhood and are described by the tooltip instead.
+     * to the runes that can reach one MAIN (directly or by relays), as described by the tooltip.
      */
     public boolean conflictsGloballyWith(RuneDefinition other) {
         if (other == null) {

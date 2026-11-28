@@ -1,9 +1,7 @@
 package com.echobounce.client;
 
 import com.echobounce.engine.GridTopologyAnalyzer;
-import com.echobounce.engine.GridTopologyAnalyzer.Direction;
 import com.echobounce.engine.GridTopologyAnalyzer.LinkEdge;
-import com.echobounce.engine.GridTopologyAnalyzer.LinkType;
 import com.echobounce.engine.GridTopologyAnalyzer.MainNode;
 import com.echobounce.engine.GridTopologyAnalyzer.TopologyResult;
 import com.echobounce.item.EchoBounceOrbItem;
@@ -120,37 +118,13 @@ public class OrbBenchScreen extends AbstractContainerScreen<OrbBenchMenu> {
         if (hovered == null) return;
 
         for (MainNode node : topology.nodes()) {
-            Set<Integer> sources = new LinkedHashSet<>();
-            if (node.slotIndex() == hovered.index) {
-                // Start from the accepted effects so an unused relay branch isn't shown
-                // as powering the hovered main.
-                for (LinkEdge edge : node.edges()) {
-                    if (edge.type() != LinkType.RELAY) sources.add(edge.fromSlot());
-                }
-            } else {
-                sources.add(hovered.index);
-            }
-            // Trace each main's tree separately so routes from different mains don't mix.
-            addForwardLinks(node.edges(), sources);
+            visibleEdges.addAll(node.linksFrom(hovered.index));
         }
         for (LinkEdge edge : visibleEdges) {
             highlightedSlots.add(edge.fromSlot());
             highlightedSlots.add(edge.toSlot());
         }
         highlightedSlots.remove(hovered.index);
-    }
-
-    private void addForwardLinks(List<LinkEdge> edges, Set<Integer> reachable) {
-        boolean expanded;
-        do {
-            expanded = false;
-            for (LinkEdge edge : edges) {
-                if (reachable.contains(edge.fromSlot())) {
-                    visibleEdges.add(edge);
-                    expanded |= reachable.add(edge.toSlot());
-                }
-            }
-        } while (expanded);
     }
 
     @Override
@@ -208,7 +182,6 @@ public class OrbBenchScreen extends AbstractContainerScreen<OrbBenchMenu> {
         int color = switch (edge.type()) {
             case SUPPORT -> 0xA084F5C4;
             case ECHO -> 0xA0E4AFFF;
-            case DIRECTIONAL -> 0xB0FFE08E;
             case RELAY -> 0xA080D5FF;
         };
         // A thin, translucent strip connects actual slots without obscuring their icons.
@@ -232,25 +205,17 @@ public class OrbBenchScreen extends AbstractContainerScreen<OrbBenchMenu> {
                 gfx.renderOutline(slot.x - 1, slot.y - 1, 18, 18,
                         conflict ? CONFLICT_COLOR : LINK_HIGHLIGHT_COLOR);
             }
-            if (gridItems[i] instanceof RuneItem rune) {
-                String id = rune.getDefinition().id();
-                Direction direction = GridTopologyAnalyzer.direction(id);
-                if (direction != null) {
-                    renderEdgeArrow(gfx, slot, direction, 0xF0FFE08E);
-                } else if (id.equals("support_relay")) {
-                    // A relay is omnidirectional: mark all four sides, not a fixed output.
-                    renderEdgeArrow(gfx, slot, Direction.UP, 0xD090DFFF);
-                    renderEdgeArrow(gfx, slot, Direction.DOWN, 0xD090DFFF);
-                    renderEdgeArrow(gfx, slot, Direction.LEFT, 0xD090DFFF);
-                    renderEdgeArrow(gfx, slot, Direction.RIGHT, 0xD090DFFF);
-                }
+            if (gridItems[i] instanceof RuneItem rune && rune.getDefinition().id().equals("support_relay")) {
+                // A relay is omnidirectional: mark all four sides, not a fixed output.
+                renderEdgeArrow(gfx, slot, 0, -1, 0xD090DFFF);
+                renderEdgeArrow(gfx, slot, 0, 1, 0xD090DFFF);
+                renderEdgeArrow(gfx, slot, -1, 0, 0xD090DFFF);
+                renderEdgeArrow(gfx, slot, 1, 0, 0xD090DFFF);
             }
         }
     }
 
-    private static void renderEdgeArrow(GuiGraphics gfx, Slot slot, Direction direction, int color) {
-        int dx = direction.colOffset();
-        int dy = direction.rowOffset();
+    private static void renderEdgeArrow(GuiGraphics gfx, Slot slot, int dx, int dy, int color) {
         int x = slot.x + SLOT_SIZE / 2 + 7 * dx;
         int y = slot.y + SLOT_SIZE / 2 + 7 * dy;
         int glow = (color & 0x00FFFFFF) | 0x50000000;

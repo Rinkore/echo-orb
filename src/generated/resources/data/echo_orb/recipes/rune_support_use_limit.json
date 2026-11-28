@@ -6,13 +6,13 @@
       "item": "echo_orb:blank_rune"
     },
     {
-      "item": "minecraft:glistering_melon_slice"
+      "item": "minecraft:clock"
     },
     {
-      "item": "minecraft:ghast_tear"
+      "item": "minecraft:redstone_torch"
     }
   ],
   "result": {
-    "item": "echo_orb:rune_healing_wave"
+    "item": "echo_orb:rune_support_use_limit"
   }
 }

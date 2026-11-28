@@ -22,7 +22,7 @@ public final class ModItems {
             DeferredRegister.create(ForgeRegistries.ITEMS, EchoBounceOrbMod.MOD_ID);
 
     public static final RegistryObject<Item> CONSUMABLE_ORB = ITEMS.register("consumable_echo_orb",
-            () -> new EchoBounceOrbItem(OrbStats.RecoveryMode.NONE, 2, new Item.Properties().stacksTo(16)));
+            () -> new EchoBounceOrbItem(OrbStats.RecoveryMode.NONE, 2, new Item.Properties().stacksTo(1)));
 
     public static final RegistryObject<Item> APPRENTICE_ORB = ITEMS.register("apprentice_echo_orb",
             () -> new EchoBounceOrbItem(OrbStats.RecoveryMode.NONE, 3, new Item.Properties().stacksTo(1)));

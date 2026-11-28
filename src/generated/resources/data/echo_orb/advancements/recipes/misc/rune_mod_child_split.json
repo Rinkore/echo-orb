@@ -15,7 +15,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "echo_orb:rune_support_dir_right"
+        "recipe": "echo_orb:rune_mod_child_split"
       },
       "trigger": "minecraft:recipe_unlocked"
     }
@@ -28,7 +28,7 @@
   ],
   "rewards": {
     "recipes": [
-      "echo_orb:rune_support_dir_right"
+      "echo_orb:rune_mod_child_split"
     ]
   },
   "sends_telemetry_event": false

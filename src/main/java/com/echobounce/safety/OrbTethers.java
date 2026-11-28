@@ -16,7 +16,7 @@ import java.util.UUID;
 public final class OrbTethers extends SavedData {
     private static final String STACK_KEY = "EchoTether";
     private final Map<UUID, Flight> flights = new HashMap<>();
-    private record Flight(int remaining, long deadline, boolean finished) {}
+    private record Flight(int remaining, long deadline, boolean finished, long pausedAt) {}
 
     public static OrbTethers get(ServerLevel level) {
         return level.getServer().overworld().getDataStorage().computeIfAbsent(
@@ -34,19 +34,35 @@ public final class OrbTethers extends SavedData {
     public void launch(ServerLevel level, UUID id, OrbStats stats) {
         // Normal settlement has no timer. This deadline only rescues a reference to a missing entity.
         long deadline = clock(level) + Math.max(600L, stats.getMaxBounces() * 120L) + 100L;
-        flights.put(id, new Flight(stats.getDurability(), deadline, false));
+        flights.put(id, new Flight(stats.getDurability(), deadline, false, -1));
         setDirty();
     }
 
     public boolean isFlying(ServerLevel level, UUID id) {
         Flight flight = flights.get(id);
-        return flight != null && !flight.finished() && clock(level) < flight.deadline();
+        return flight != null && !flight.finished() && (flight.pausedAt() >= 0 || clock(level) < flight.deadline());
+    }
+
+    /** A normally unloaded chunk still owns its projectile; do not expire the lock while it is on disk. */
+    public void pause(ServerLevel level, UUID id) {
+        Flight flight = flights.get(id);
+        if (flight == null || flight.finished() || flight.pausedAt() >= 0) return;
+        flights.put(id, new Flight(flight.remaining(), flight.deadline(), false, clock(level)));
+        setDirty();
+    }
+
+    public void resume(ServerLevel level, UUID id) {
+        Flight flight = flights.get(id);
+        if (flight == null || flight.finished() || flight.pausedAt() < 0) return;
+        long pausedTicks = Math.max(0L, clock(level) - flight.pausedAt());
+        flights.put(id, new Flight(flight.remaining(), flight.deadline() + pausedTicks, false, -1));
+        setDirty();
     }
 
     public void update(UUID id, int remaining, boolean finished) {
         Flight old = flights.get(id);
         if (old == null || old.finished() || (!finished && old.remaining() == remaining)) return;
-        flights.put(id, new Flight(remaining, old.deadline(), finished));
+        flights.put(id, new Flight(remaining, old.deadline(), finished, old.pausedAt()));
         setDirty();
     }
 
@@ -78,7 +94,8 @@ public final class OrbTethers extends SavedData {
         for (int i = 0; i < list.size(); i++) {
             CompoundTag entry = list.getCompound(i);
             if (entry.hasUUID("Orb")) data.flights.put(entry.getUUID("Orb"), new Flight(
-                    entry.getInt("Remaining"), entry.getLong("Deadline"), entry.getBoolean("Finished")));
+                    entry.getInt("Remaining"), entry.getLong("Deadline"), entry.getBoolean("Finished"),
+                    entry.contains("PausedAt", Tag.TAG_ANY_NUMERIC) ? entry.getLong("PausedAt") : -1L));
         }
         return data;
     }
@@ -92,6 +109,7 @@ public final class OrbTethers extends SavedData {
             entry.putInt("Remaining", flight.remaining());
             entry.putLong("Deadline", flight.deadline());
             entry.putBoolean("Finished", flight.finished());
+            if (flight.pausedAt() >= 0) entry.putLong("PausedAt", flight.pausedAt());
             list.add(entry);
         });
         tag.put("Flights", list);

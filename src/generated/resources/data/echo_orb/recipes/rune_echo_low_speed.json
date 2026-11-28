@@ -6,13 +6,13 @@
       "item": "echo_orb:blank_rune"
     },
     {
-      "item": "minecraft:piston"
+      "item": "minecraft:honey_bottle"
     },
     {
-      "item": "minecraft:arrow"
+      "item": "minecraft:comparator"
     }
   ],
   "result": {
-    "item": "echo_orb:rune_support_dir_right"
+    "item": "echo_orb:rune_echo_low_speed"
   }
 }

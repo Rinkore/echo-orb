@@ -15,7 +15,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "echo_orb:rune_mod_hitbox_down"
+        "recipe": "echo_orb:rune_support_use_limit"
       },
       "trigger": "minecraft:recipe_unlocked"
     }
@@ -28,7 +28,7 @@
   ],
   "rewards": {
     "recipes": [
-      "echo_orb:rune_mod_hitbox_down"
+      "echo_orb:rune_support_use_limit"
     ]
   },
   "sends_telemetry_event": false

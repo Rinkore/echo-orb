@@ -5,13 +5,16 @@ import com.echobounce.item.EchoBounceOrbItem;
 import com.echobounce.item.RuneItem;
 import com.echobounce.registry.ModItems;
 import com.echobounce.registry.ModMenus;
+import com.echobounce.rune.RuneRegistry;
 import com.echobounce.safety.OrbTethers;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
@@ -23,30 +26,32 @@ public class OrbBenchMenu extends AbstractContainerMenu {
     public static final int MAX_GRID_SIZE = OrbStats.MAX_GRID_SIZE;
     public static final int MAX_RUNE_SLOTS = MAX_GRID_SIZE * MAX_GRID_SIZE; // 36
 
-    private final InteractionHand portableHand;
-    private final Player player;
+    private static final int HOTBAR_START = MAX_RUNE_SLOTS + 27;
+
+    private final Inventory playerInv;
+    private final int hostInventorySlot;
+    private final ItemStack orbStack;
     private final SimpleContainer internal = new SimpleContainer(MAX_RUNE_SLOTS);
     private final int gridSize;
-    private ItemStack orbStack;
-    private boolean syncing = false;
+    private boolean dirty;
+    private boolean removed;
 
     public OrbBenchMenu(int id, Inventory playerInv, FriendlyByteBuf buf) {
-        this(id, playerInv, buf.readBoolean() ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND);
+        this(id, playerInv, buf.readVarInt(), buf.readVarInt());
     }
 
-    public OrbBenchMenu(int id, Inventory playerInv, InteractionHand portableHand) {
+    public OrbBenchMenu(int id, Inventory playerInv, int hostInventorySlot, int initialGridSize) {
         super(ModMenus.ORB_BENCH_MENU.get(), id);
-        this.portableHand = portableHand;
-        this.player = playerInv.player;
-
-        ItemStack held = player.getItemInHand(portableHand);
-        this.orbStack = held.getItem() instanceof EchoBounceOrbItem ? held.copy() : ItemStack.EMPTY;
-        OrbStats stats = getCurrentOrbStats();
-        this.gridSize = stats != null ? stats.getGridSize() : 3;
+        this.playerInv = playerInv;
+        this.hostInventorySlot = hostInventorySlot;
+        ItemStack held = playerInv.getItem(hostInventorySlot);
+        this.orbStack = held.getItem() instanceof EchoBounceOrbItem ? held : ItemStack.EMPTY;
+        this.gridSize = Mth.clamp(initialGridSize, OrbStats.MIN_GRID_SIZE, MAX_GRID_SIZE);
 
         if (!this.orbStack.isEmpty()) {
-            loadRunesFromOrb(this.orbStack);
+            loadBackpack(this.orbStack);
         }
+        internal.addListener(container -> dirty = true);
 
         int panelWidth = Math.max(184, gridSize * 18 + 24);
         int gridStartX = (panelWidth - gridSize * 18) / 2 + 1;
@@ -71,16 +76,8 @@ public class OrbBenchMenu extends AbstractContainerMenu {
                 }
 
                 @Override
-                public int getMaxStackSize() {
-                    return 1;
-                }
-
-                @Override
-                public void setChanged() {
-                    super.setChanged();
-                    if (!syncing) {
-                        saveRunesToOrb();
-                    }
+                public int getMaxStackSize(ItemStack stack) {
+                    return isProgramItem(stack) ? 1 : super.getMaxStackSize(stack);
                 }
             });
         }
@@ -94,8 +91,37 @@ public class OrbBenchMenu extends AbstractContainerMenu {
             }
         }
         for (int col = 0; col < 9; col++) {
-            this.addSlot(new Slot(playerInv, col, invX + col * 18, invY + 58));
+            int x = invX + col * 18;
+            int y = invY + 58;
+            if (col == hostInventorySlot) {
+                this.addSlot(new Slot(playerInv, col, x, y) {
+                    @Override
+                    public boolean mayPickup(Player player) {
+                        return false;
+                    }
+
+                    @Override
+                    public boolean mayPlace(ItemStack stack) {
+                        return false;
+                    }
+                });
+            } else {
+                this.addSlot(new Slot(playerInv, col, x, y));
+            }
         }
+    }
+
+    public static int hostSlotFor(Inventory inventory, InteractionHand hand) {
+        return hand == InteractionHand.MAIN_HAND ? inventory.selected : Inventory.SLOT_OFFHAND;
+    }
+
+    public boolean isBoundHost(ItemStack stack) {
+        return !removed && stack == orbStack && hasBoundHost();
+    }
+
+    /** The separate, non-container hand-swap packet bypasses clicked(). */
+    public boolean blocksHandSwap() {
+        return hostInventorySlot == Inventory.SLOT_OFFHAND || hostInventorySlot == playerInv.selected;
     }
 
     public int getGridSize() {
@@ -113,78 +139,124 @@ public class OrbBenchMenu extends AbstractContainerMenu {
         return null;
     }
 
+    private static boolean isProgramItem(ItemStack stack) {
+        return stack.getItem() instanceof RuneItem || stack.getItem() instanceof EchoBounceOrbItem;
+    }
+
+    private boolean moveIntoBackpack(ItemStack stack) {
+        int initialCount = stack.getCount();
+        int capacity = gridSize * gridSize;
+        // Vanilla's shift-move uses the slot-wide cap, not getMaxStackSize(ItemStack).
+        // safeInsert enforces each destination's admission rule and per-item cap.
+        for (int i = 0; i < capacity && !stack.isEmpty(); i++) {
+            Slot slot = slots.get(i);
+            if (slot.hasItem()) slot.safeInsert(stack);
+        }
+        for (int i = 0; i < capacity && !stack.isEmpty(); i++) {
+            Slot slot = slots.get(i);
+            if (!slot.hasItem()) slot.safeInsert(stack);
+        }
+        return stack.getCount() != initialCount;
+    }
+
+    private boolean hasStorageRune() {
+        // The live menu slots are authoritative even before the next NBT write or client sync.
+        for (int i = 0; i < gridSize * gridSize; i++) {
+            if (internal.getItem(i).getItem() instanceof RuneItem rune
+                    && RuneRegistry.BACKPACK_STORAGE.equals(rune.getDefinition().id())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean isValidSocketItem(ItemStack stack) {
-        if (stack.getItem() instanceof RuneItem) {
-            return true;
+        if (stack.getItem() instanceof RuneItem rune) {
+            return RuneRegistry.isEnabled(rune.getDefinition().id());
         }
         if (OrbTethers.isLocked(stack)) return false;
         if (stack.getItem() instanceof EchoBounceOrbItem childOrb) {
             OrbStats childStats = childOrb.getOrCreateStats(stack);
             return childStats.getGridSize() < this.gridSize;
         }
+        return !stack.isEmpty() && stack.getItem().canFitInsideContainerItems() && hasStorageRune();
+    }
+
+    private void loadBackpack(ItemStack stack) {
+        OrbStats stats = ((EchoBounceOrbItem) stack.getItem()).getOrCreateStats(stack);
+        int cap = Math.min(stats.getCapacity(), gridSize * gridSize);
+        for (int i = 0; i < cap; i++) {
+            ItemStack nested = stats.getNestedOrbAt(i);
+            if (!nested.isEmpty()) {
+                internal.setItem(i, nested.copy());
+                continue;
+            }
+            String runeId = stats.getRuneAt(i);
+            if (runeId != null && ModItems.RUNE_ITEMS.containsKey(runeId)) {
+                internal.setItem(i, new ItemStack(ModItems.RUNE_ITEMS.get(runeId).get()));
+            } else {
+                ItemStack stored = stats.getStoredItemAt(i);
+                if (!stored.isEmpty() && !isProgramItem(stored)) internal.setItem(i, stored.copy());
+            }
+        }
+    }
+
+    private boolean hasBoundHost() {
+        return !orbStack.isEmpty() && orbStack.getCount() == 1
+                && playerInv.getItem(hostInventorySlot) == orbStack;
+    }
+
+    private boolean validateForAction(Player player) {
+        if (removed) return false;
+        if (player.level().isClientSide || hasBoundHost()) return true;
+        if (player.containerMenu == this) player.closeContainer();
         return false;
     }
 
-    private void loadRunesFromOrb(ItemStack stack) {
-        syncing = true;
-        try {
-            for (int i = 0; i < MAX_RUNE_SLOTS; i++) {
-                internal.setItem(i, ItemStack.EMPTY);
-            }
-            if (stack.getItem() instanceof EchoBounceOrbItem orbItem) {
-                OrbStats stats = orbItem.getOrCreateStats(stack);
-                int cap = stats.getCapacity();
-                for (int i = 0; i < cap && i < MAX_RUNE_SLOTS; i++) {
-                    ItemStack nested = stats.getNestedOrbAt(i);
-                    if (!nested.isEmpty()) {
-                        internal.setItem(i, nested.copy());
-                        continue;
-                    }
-                    String runeId = stats.getRuneAt(i);
-                    if (runeId != null && !runeId.isEmpty() && ModItems.RUNE_ITEMS.containsKey(runeId)) {
-                        internal.setItem(i, new ItemStack(ModItems.RUNE_ITEMS.get(runeId).get()));
-                    }
-                }
-            }
-        } finally {
-            syncing = false;
+    private void saveRunesToOrb() {
+        // Never write through a stale snapshot or replace whatever the player now holds.
+        if (!dirty || playerInv.player.level().isClientSide || !hasBoundHost()) return;
+        OrbStats stats = ((EchoBounceOrbItem) orbStack.getItem()).getOrCreateStats(orbStack);
+        int cap = Math.min(stats.getCapacity(), gridSize * gridSize);
+        for (int i = 0; i < cap; i++) {
+            ItemStack s = internal.getItem(i);
+            stats.setRuneAt(i, s.getItem() instanceof RuneItem runeItem ? runeItem.getDefinition().id() : "");
+            stats.setNestedOrbAt(i, s.getItem() instanceof EchoBounceOrbItem ? s : ItemStack.EMPTY);
+            stats.setStoredItemAt(i, isProgramItem(s) ? ItemStack.EMPTY : s);
         }
+        stats.saveToItemStack(orbStack);
+        playerInv.setChanged();
+        dirty = false;
     }
 
-    private void saveRunesToOrb() {
-        if (!(orbStack.getItem() instanceof EchoBounceOrbItem orbItem)) return;
-        syncing = true;
-        try {
-            OrbStats stats = orbItem.getOrCreateStats(orbStack);
-            int cap = stats.getCapacity();
-            for (int i = 0; i < cap && i < MAX_RUNE_SLOTS; i++) {
-                ItemStack s = internal.getItem(i);
-                if (s.getItem() instanceof RuneItem runeItem) {
-                    stats.setRuneAt(i, runeItem.getDefinition().id());
-                    stats.clearNestedOrbAt(i);
-                } else if (s.getItem() instanceof EchoBounceOrbItem) {
-                    stats.setRuneAt(i, "");
-                    stats.setNestedOrbAt(i, s);
-                } else {
-                    stats.setRuneAt(i, "");
-                    stats.clearNestedOrbAt(i);
-                }
-            }
-            stats.saveToItemStack(orbStack);
-            player.setItemInHand(portableHand, orbStack.copy());
-        } finally {
-            syncing = false;
+    private boolean isHostMenuSlot(int index) {
+        return hostInventorySlot != Inventory.SLOT_OFFHAND && index == HOTBAR_START + hostInventorySlot;
+    }
+
+    @Override
+    public void clicked(int slotId, int button, ClickType clickType, Player player) {
+        if (!validateForAction(player)) return;
+        if (isHostMenuSlot(slotId) || (clickType == ClickType.SWAP && button == hostInventorySlot)) {
+            if (clickType != ClickType.QUICK_CRAFT) resetQuickCraft();
+            return;
         }
+        super.clicked(slotId, button, clickType, player);
+        // Commit after vanilla has transferred both sides of the click, not mid-transfer.
+        if (validateForAction(player)) saveRunesToOrb();
     }
 
     @Override
     public void removed(Player player) {
-        super.removed(player);
+        removed = true;
         saveRunesToOrb();
+        super.removed(player);
     }
 
     @Override
     public ItemStack quickMoveStack(Player player, int index) {
+        if (!validateForAction(player) || index < 0 || index >= slots.size() || isHostMenuSlot(index)) {
+            return ItemStack.EMPTY;
+        }
         ItemStack result = ItemStack.EMPTY;
         Slot slot = this.slots.get(index);
         if (slot != null && slot.hasItem()) {
@@ -194,11 +266,7 @@ public class OrbBenchMenu extends AbstractContainerMenu {
                 if (!this.moveItemStackTo(stack, MAX_RUNE_SLOTS, this.slots.size(), true)) {
                     return ItemStack.EMPTY;
                 }
-            } else if (isValidSocketItem(stack)) {
-                if (!this.moveItemStackTo(stack, 0, gridSize * gridSize, false)) {
-                    return ItemStack.EMPTY;
-                }
-            } else {
+            } else if (!moveIntoBackpack(stack)) {
                 return ItemStack.EMPTY;
             }
             if (stack.isEmpty()) {
@@ -206,12 +274,13 @@ public class OrbBenchMenu extends AbstractContainerMenu {
             } else {
                 slot.setChanged();
             }
+            if (validateForAction(player)) saveRunesToOrb();
         }
         return result;
     }
 
     @Override
     public boolean stillValid(Player player) {
-        return player.getItemInHand(portableHand).getItem() instanceof EchoBounceOrbItem;
+        return !removed && (player.level().isClientSide || hasBoundHost());
     }
 }

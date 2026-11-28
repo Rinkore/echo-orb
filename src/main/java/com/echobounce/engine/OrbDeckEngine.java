@@ -15,7 +15,9 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * N x N Backpack-grid orb execution engine:
@@ -35,23 +37,20 @@ public class OrbDeckEngine {
         }
     }
 
-    private record Trigger(String id, CastState payload) {}
-
-    public static final class BounceResult {
-        private final CastState immediateCast = new CastState();
-        private final List<Trigger> triggers = new ArrayList<>();
-
-        public CastState immediateCast() { return immediateCast; }
-    }
-
     private record SupportRune(int slotIndex, RuneDefinition definition) {}
 
     private record MainNode(String id, int slotIndex, ItemStack nestedOrb,
-                            List<SupportRune> adjacentSupports, List<String> adjacentEchoes) {}
+                            List<SupportRune> adjacentSupports, List<String> adjacentEchoes,
+                            int useLimit, int counterPeriod) {}
 
     private final List<MainNode> mainNodes = new ArrayList<>();
     private final List<String> modifierRunes = new ArrayList<>();
     private int mainCursor = 0;
+
+    // Counts belong to the physical MAIN slot, not to a rune ID or to a shared SUPPORT slot.
+    private int[] usesBySlot = new int[0];
+    // Plan a bounce without spending any uses. Unpaid casts are discarded on the next draw.
+    private final Map<CastState, List<Integer>> pendingUses = new IdentityHashMap<>();
 
     private final List<PendingTimerCast> pendingTimers = new ArrayList<>();
     private final List<CastState> deathrattles = new ArrayList<>();
@@ -70,6 +69,8 @@ public class OrbDeckEngine {
         mainCursor = 0;
 
         int n = stats.getGridSize();
+        usesBySlot = new int[n * n];
+        pendingUses.clear();
         List<String> grid = stats.getRunes();
 
         // Collect all MODIFIER runes anywhere in the backpack
@@ -81,11 +82,13 @@ public class OrbDeckEngine {
         for (var node : topology.nodes()) {
             ItemStack nested = node.nested() ? stats.getNestedOrbAt(node.slotIndex()).copy() : ItemStack.EMPTY;
             List<SupportRune> supports = node.edges().stream()
-                    .filter(edge -> edge.type() == GridTopologyAnalyzer.LinkType.SUPPORT
-                            || edge.type() == GridTopologyAnalyzer.LinkType.DIRECTIONAL)
+                    .filter(edge -> edge.type() == GridTopologyAnalyzer.LinkType.SUPPORT)
                     .map(edge -> new SupportRune(edge.fromSlot(), RuneRegistry.get(grid.get(edge.fromSlot()))))
                     .toList();
-            mainNodes.add(new MainNode(node.id(), node.slotIndex(), nested, supports, node.echoes()));
+            int useLimit = (int) supports.stream().filter(support -> "support_use_limit".equals(support.definition().id())).count();
+            int counters = (int) node.echoes().stream().filter("echo_counter"::equals).count();
+            mainNodes.add(new MainNode(node.id(), node.slotIndex(), nested, supports, node.echoes(),
+                    useLimit, 1 + counters));
         }
 
         if (applyModifiers) {
@@ -129,8 +132,6 @@ public class OrbDeckEngine {
         for (String id : runes) {
             addModifierRune(effective, id);
         }
-        float hitboxAdd = 0.0f;
-        float hitboxScale = 1.0f;
         for (String id : effective) {
             switch (id) {
                 case "speed_boost" -> stats.setLaunchSpeed(Mth.clamp(stats.getLaunchSpeed() * 1.20f, 0.4f, 2.0f));
@@ -143,8 +144,6 @@ public class OrbDeckEngine {
                 case "mod_bounces_down" -> stats.setMaxBounces(Math.max(1, stats.getMaxBounces() - 1));
                 case "precision_focus" -> stats.setSpread(Mth.clamp(stats.getSpread() - 5.0f, -15.0f, 45.0f));
                 case "mod_scatter" -> stats.setSpread(Mth.clamp(stats.getSpread() + 10.0f, -15.0f, 45.0f));
-                case "mod_hitbox_up" -> hitboxAdd += 0.25f;
-                case "mod_hitbox_down" -> hitboxScale *= 0.75f;
                 case "mod_fluid_bounce" -> stats.setFluidMode(OrbStats.FluidMode.BOUNCE);
                 case "mod_fluid_pass" -> stats.setFluidMode(OrbStats.FluidMode.PASS);
                 case "mod_pierce" -> stats.setPierceEntities(true);
@@ -155,43 +154,45 @@ public class OrbDeckEngine {
                 case "mod_recovery_tether" -> stats.setRecoveryMode(OrbStats.RecoveryMode.TETHER);
             }
         }
-        stats.setHitboxSize((stats.getHitboxSize() + hitboxAdd) * hitboxScale);
     }
 
-    public BounceResult drawBounceBlock(OrbStats stats, OrbRuntimeContext context, boolean isChildOrb) {
-        BounceResult result = new BounceResult();
-        CastState state = result.immediateCast();
+    public List<CastState> drawBounceBlock(OrbStats stats, OrbRuntimeContext context, boolean isChildOrb) {
+        return drawBounceBlock(stats, context, isChildOrb, this);
+    }
 
-        state.oreOnly = hasModifier("mod_ore_filter");
-        boolean allowChildSplit = hasModifier("mod_child_split");
-        // Ballistic MODIFIER flags active on bounce (no secondary speed_boost acceleration)
-        for (String mod : modifierRunes) {
-            RuneDefinition def = RuneRegistry.get(mod);
-            if (def != null) state.rawDurabilityCost += def.durabilityCost();
-            switch (mod) {
-                case "air_brake" -> state.airBrake = true;
-                case "brief_hover" -> state.hoverTicks += 16;
-                case "homing" -> state.homing = true;
-                case "ground_hug" -> state.groundHug = true;
-                case "phase_through" -> state.phaseThrough = true;
-                case "mod_child_split" -> state.durabilityMultiplier *= 1.5f;
-            }
+    /** Split clones can share their mother's per-slot uses; a missing source disables limited slots. */
+    public List<CastState> drawBounceBlock(OrbStats stats, OrbRuntimeContext context, boolean isChildOrb,
+                                         OrbDeckEngine usageSource) {
+        pendingUses.clear();
+        List<CastState> result = new ArrayList<>();
+        boolean allowSplit = !isChildOrb || hasModifier("mod_child_split");
+        if (mainNodes.isEmpty()) {
+            addBallisticsOnly(result);
+            return result;
         }
-
-        if (mainNodes.isEmpty()) return result;
-        boolean allowSplit = !isChildOrb || allowChildSplit;
         int size = mainNodes.size();
         mainCursor %= size;
         int draws = 1;
         BitSet usedMulticastSlots = new BitSet();
-        int conditionalSkips = 0;
-        // Set caps once for the whole draw; ordinary amplifiers must never lower a raised cap.
-        for (int draw = 0; draw < draws; draw++) {
+        int[] plannedUses = new int[usesBySlot.length];
+        for (int visited = 0, draw = 0; visited < size && draw < draws; visited++) {
             MainNode node = mainNodes.get(mainCursor);
             mainCursor = (mainCursor + 1) % size;
-            int counters = (int) node.adjacentEchoes().stream().filter("echo_counter"::equals).count();
-            if ((counters > 0 && context.bounceCount() % (2 + counters) != 0)
-                    || (node.adjacentEchoes().contains("echo_threshold") && context.currentSpeed() < 1.0)) continue;
+            // An exhausted node is transparent to the draw budget. Other gates still consume
+            // the draw as before. Never examine the same physical node twice on one bounce.
+            if (!canUse(node, usageSource, plannedUses)) continue;
+            draw++;
+            if (context.bounceCount() % node.counterPeriod() != 0
+                    || (node.adjacentEchoes().contains("echo_threshold") && !(context.incomingSpeed() >= 1.0))
+                    || (node.adjacentEchoes().contains("echo_low_speed") && !(context.incomingSpeed() < 1.0))) continue;
+
+            CastState state = new CastState();
+            state.oreOnly = hasModifier("mod_ore_filter");
+            if (hasModifier("mod_child_split")) state.durabilityMultiplier = 1.5f;
+            // Global ballistic effects and modifier base costs apply once, not once per MAIN.
+            if (result.isEmpty()) applyBounceModifiers(state);
+            result.add(state);
+            planUse(state, node, plannedUses);
 
             if (!node.nestedOrb().isEmpty()) {
                 state.nestedOrbs.add(new CastState.NestedOrbEntry(node.slotIndex(), node.nestedOrb().copy()));
@@ -199,32 +200,29 @@ public class OrbDeckEngine {
                 addMain(state, node.id());
             }
 
+            int extraPowerPercent = 0;
+            int extraRadiusPercent = 0;
+            int extraDurationPercent = 0;
             for (SupportRune support : node.adjacentSupports()) {
                 RuneDefinition def = support.definition();
                 if (def.extraDraws() > 0) {
                     // A drawn MAIN can extend the chain, but the same physical rune contributes
                     // only once per bounce, even when shared by several MAINs or relays.
-                    if (draws >= size || usedMulticastSlots.get(support.slotIndex())) continue;
-                    usedMulticastSlots.set(support.slotIndex());
-                    draws = Math.min(size, draws + def.extraDraws());
+                    if (!usedMulticastSlots.get(support.slotIndex())) {
+                        usedMulticastSlots.set(support.slotIndex());
+                        draws = Math.min(size, draws + def.extraDraws());
+                    }
+                    continue;
                 }
                 if (def.stackGroup() == RuneStackGroup.SPLIT && !allowSplit) continue;
                 countRune(state, def);
                 switch (def.id()) {
-                    case "power_amp" -> state.powerMultiplier += 0.35f;
-                    case "support_dir_up", "support_dir_down", "support_dir_left", "support_dir_right" ->
-                            state.powerMultiplier += 0.70f;
-                    case "area_expand" -> state.radiusMultiplier += 0.25f;
-                    case "duration_extend" -> state.durationMultiplier = Math.min(3.0f, state.durationMultiplier + 0.35f);
-                    case "support_overload_core" -> {
-                        state.overloadCore = true;
-                        state.powerMultiplier += 1.0f;
-                        state.radiusMultiplier += 0.8f;
-                        state.flatExtraCost += Math.round(stats.getMaxDurability() / 10.0f);
-                    }
+                    case "power_amp" -> extraPowerPercent += 15;
+                    case "area_expand" -> extraRadiusPercent += 10;
+                    case "duration_extend" -> extraDurationPercent += 15;
                     case "terrain_protect" -> state.terrainProtect = true;
                     case "silk_touch" -> state.silkTouch = true;
-                    case "fortune_amp" -> state.fortuneLevel = Math.min(3, state.fortuneLevel + 2);
+                    case "fortune_amp" -> state.fortuneLevel = 1;
                     case "magnet_pickup" -> state.magnetPickup = true;
                     case "ally_exempt" -> state.allyExempt = true;
                     case "child_track_mother" -> state.childTrackMother = true;
@@ -235,8 +233,15 @@ public class OrbDeckEngine {
                 }
             }
 
+            state.powerMultiplier = (100 + extraPowerPercent) / 100.0f;
+            state.radiusMultiplier = (100 + extraRadiusPercent) / 100.0f;
+            state.durationMultiplier = (100 + extraDurationPercent) / 100.0f;
+            if (state.fortuneLevel > 0) {
+                state.fortuneLevel = Math.min(3, 1 + extraPowerPercent / 100);
+            }
             for (String id : node.adjacentEchoes()) {
-                if ("echo_cond_skip".equals(id) && !context.shouldSkipNext()) continue;
+                // The legacy ID remains registered for old items but no longer participates.
+                if ("echo_cond_skip".equals(id)) continue;
                 MainNode echoed = switch (id) {
                     case "meta_echo_repeat", "trigger_timer", "trigger_on_hit", "trigger_deathrattle" -> node;
                     case "meta_alpha" -> mainNodes.get(0);
@@ -245,23 +250,58 @@ public class OrbDeckEngine {
                 };
                 // Legacy echo payloads execute rune IDs, not additional nested orb launches.
                 if (echoed != null && !echoed.nestedOrb().isEmpty()) continue;
+                if (echoed != null && echoed != node && !canUse(echoed, usageSource, plannedUses)) continue;
                 countRune(state, RuneRegistry.get(id));
                 switch (id) {
-                    case "echo_cond_skip" -> conditionalSkips++;
                     case "meta_echo_repeat", "meta_alpha", "meta_omega" -> {
+                        // An echo of this MAIN is part of the same dispatch. An echo of another
+                        // MAIN cannot bypass that slot's usage allowance.
+                        if (echoed != node) planUse(state, echoed, plannedUses);
                         // The echo pays its own base cost, but its extra execution contributes to overload.
                         state.activeRunes.add(echoed.id());
                         state.participatingRunes++;
                     }
                     case "trigger_on_hit", "trigger_timer", "trigger_deathrattle" ->
-                            result.triggers.add(new Trigger(id, copyPayloadForMains(state, List.of(node.id()))));
+                            state.delayedTriggers.add(new CastState.DelayedTrigger(id, copyPayloadForMains(state, List.of(node.id()))));
                 }
             }
         }
-        mainCursor = (mainCursor + conditionalSkips) % size;
-        state.powerMultiplier = Math.min(state.overloadCore ? 4.0f : 3.0f, state.powerMultiplier);
-        state.radiusMultiplier = Math.min(state.overloadCore ? 3.3f : 2.5f, state.radiusMultiplier);
+        if (result.isEmpty()) addBallisticsOnly(result);
         return result;
+    }
+
+    private static boolean canUse(MainNode node, OrbDeckEngine source, int[] plannedUses) {
+        int slot = node.slotIndex();
+        return node.useLimit() == 0 || (source != null && slot < source.usesBySlot.length
+                && source.usesBySlot[slot] + plannedUses[slot] < node.useLimit());
+    }
+
+    private void planUse(CastState state, MainNode node, int[] plannedUses) {
+        if (node.useLimit() == 0) return;
+        int slot = node.slotIndex();
+        plannedUses[slot]++;
+        pendingUses.computeIfAbsent(state, ignored -> new ArrayList<>()).add(slot);
+    }
+
+    private void addBallisticsOnly(List<CastState> result) {
+        CastState state = new CastState();
+        if (hasModifier("mod_child_split")) state.durabilityMultiplier = 1.5f;
+        applyBounceModifiers(state);
+        if (!state.isEmpty()) result.add(state);
+    }
+
+    private void applyBounceModifiers(CastState state) {
+        for (String mod : modifierRunes) {
+            RuneDefinition def = RuneRegistry.get(mod);
+            if (def != null) state.rawDurabilityCost += def.durabilityCost();
+            switch (mod) {
+                case "air_brake" -> state.airBrake = true;
+                case "brief_hover" -> state.hoverTicks += 16;
+                case "homing" -> state.homing = true;
+                case "ground_hug" -> state.groundHug = true;
+                case "phase_through" -> state.phaseThrough = true;
+            }
+        }
     }
 
     private static void addMain(CastState state, String id) {
@@ -274,9 +314,18 @@ public class OrbDeckEngine {
         state.participatingRunes++;
     }
 
-    /** Do not arm delayed effects until the cast has paid its durability. */
-    public void commitTriggers(BounceResult result) {
-        for (Trigger trigger : result.triggers) {
+    /** Commit limited uses and arm delayed effects only after the cast has paid its durability. */
+    public void commitTriggers(CastState state) {
+        commitTriggers(state, this);
+    }
+
+    /** Use the same usage source as the draw. Delayed effects always belong to this casting orb. */
+    public void commitTriggers(CastState state, OrbDeckEngine usageSource) {
+        List<Integer> usedSlots = pendingUses.remove(state);
+        if (usedSlots != null && usageSource != null) {
+            for (int slot : usedSlots) usageSource.usesBySlot[slot]++;
+        }
+        for (CastState.DelayedTrigger trigger : state.delayedTriggers) {
             CastState payload = trigger.payload();
             switch (trigger.id()) {
                 case "trigger_on_hit" -> onHitTriggers.add(payload);
@@ -289,8 +338,8 @@ public class OrbDeckEngine {
 
     private static CastState copyPayloadForMains(CastState parent, List<String> mains) {
         CastState payload = new CastState();
-        payload.powerMultiplier = Math.min(parent.overloadCore ? 4.0f : 3.0f, parent.powerMultiplier);
-        payload.radiusMultiplier = Math.min(parent.overloadCore ? 3.3f : 2.5f, parent.radiusMultiplier);
+        payload.powerMultiplier = parent.powerMultiplier;
+        payload.radiusMultiplier = parent.radiusMultiplier;
         payload.durationMultiplier = parent.durationMultiplier;
         payload.terrainProtect = parent.terrainProtect;
         payload.oreOnly = parent.oreOnly;
@@ -339,11 +388,26 @@ public class OrbDeckEngine {
         tag.put("PendingTimers", writeTimers());
         tag.put("Deathrattles", writeCastList(deathrattles));
         tag.put("OnHitTriggers", writeCastList(onHitTriggers));
+        for (int uses : usesBySlot) {
+            if (uses > 0) {
+                tag.putIntArray("MainUses", usesBySlot.clone());
+                break;
+            }
+        }
         return tag;
     }
 
     public void load(CompoundTag tag) {
         setMainCursor(tag.getInt("MainCursor"));
+        pendingUses.clear();
+        int[] savedUses = tag.getIntArray("MainUses");
+        usesBySlot = new int[usesBySlot.length];
+        for (MainNode node : mainNodes) {
+            int slot = node.slotIndex();
+            if (slot < savedUses.length) {
+                usesBySlot[slot] = Mth.clamp(savedUses[slot], 0, node.useLimit());
+            }
+        }
         pendingTimers.clear();
         ListTag timers = tag.getList("PendingTimers", Tag.TAG_COMPOUND);
         for (int i = 0; i < timers.size(); i++) {

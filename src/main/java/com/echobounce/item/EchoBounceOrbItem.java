@@ -17,6 +17,8 @@ import net.minecraft.core.BlockSource;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Position;
 import net.minecraft.core.dispenser.DefaultDispenseItemBehavior;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -34,12 +36,14 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.DispenserBlock;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.AnvilUpdateEvent;
+import net.minecraftforge.event.entity.living.LivingSwapItemsEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.network.NetworkHooks;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Programmable Echo Orb item with durability bar, anvil amethyst repair,
@@ -63,14 +67,27 @@ public class EchoBounceOrbItem extends Item {
     }
 
     public OrbStats getOrCreateStats(ItemStack stack) {
-        if (stack.getTag() == null || !stack.getTag().contains(OrbStats.NBT_ROOT)) {
-            OrbStats defaults = defaultGridSize <= 2 ? OrbStats.createConsumable() : OrbStats.createApprentice();
-            defaults.setGridSize(defaultGridSize);
-            defaults.setRecoveryMode(defaultRecoveryMode);
-            defaults.saveToItemStack(stack);
-            return defaults;
+        OrbStats stats = OrbStats.createForItem(defaultGridSize, defaultRecoveryMode);
+        CompoundTag root = stack.getTag();
+        if (root == null || !root.contains(OrbStats.NBT_ROOT, Tag.TAG_COMPOUND)) {
+            stats.saveToItemStack(stack);
+            return stats;
         }
-        return OrbStats.fromItemStack(stack);
+
+        CompoundTag saved = root.getCompound(OrbStats.NBT_ROOT);
+        stats.load(saved);
+        stats.applyItemBallisticBaseline(defaultGridSize);
+        // Update only the rebalanced base values; preserve the rest of the existing item data.
+        if (!saved.contains("MaxBounces", Tag.TAG_INT) || saved.getInt("MaxBounces") != stats.getMaxBounces()) {
+            saved.putInt("MaxBounces", stats.getMaxBounces());
+        }
+        if (!saved.contains("Spread", Tag.TAG_FLOAT) || saved.getFloat("Spread") != stats.getSpread()) {
+            saved.putFloat("Spread", stats.getSpread());
+        }
+        if (!saved.contains("LaunchSpeed", Tag.TAG_FLOAT) || saved.getFloat("LaunchSpeed") != stats.getLaunchSpeed()) {
+            saved.putFloat("LaunchSpeed", stats.getLaunchSpeed());
+        }
+        return stats;
     }
 
     @Override
@@ -100,10 +117,19 @@ public class EchoBounceOrbItem extends Item {
     }
 
     @SubscribeEvent
+    public static void onSwapHands(LivingSwapItemsEvent.Hands event) {
+        if (event.getEntity() instanceof ServerPlayer player
+                && player.containerMenu instanceof OrbBenchMenu bench && bench.blocksHandSwap()) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
     public static void onAnvilUpdate(AnvilUpdateEvent event) {
         ItemStack left = event.getLeft();
         ItemStack right = event.getRight();
-        if (!(left.getItem() instanceof EchoBounceOrbItem orbItem) || !right.is(Items.AMETHYST_SHARD)) {
+        if (left.getCount() != 1 || !(left.getItem() instanceof EchoBounceOrbItem orbItem)
+                || !right.is(Items.AMETHYST_SHARD)) {
             return;
         }
         if (OrbTethers.isLocked(left)) return;
@@ -147,8 +173,17 @@ public class EchoBounceOrbItem extends Item {
     }
 
     @Override
+    public boolean onDroppedByPlayer(ItemStack stack, Player player) {
+        return !(player.containerMenu instanceof OrbBenchMenu bench && bench.isBoundHost(stack));
+    }
+
+    @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
+        // Outside-GUI action packets also cannot drop or launch the bound orb.
+        if (player.containerMenu instanceof OrbBenchMenu bench && bench.isBoundHost(stack)) {
+            return InteractionResultHolder.fail(stack);
+        }
         if (level instanceof ServerLevel server && OrbTethers.isLocked(stack)) OrbTethers.get(server).refresh(server, stack);
         if (OrbTethers.isLocked(stack)) {
             if (player instanceof ServerPlayer sp) sp.displayClientMessage(Component.translatable("message.echo_orb.tether_locked"), true);
@@ -156,6 +191,8 @@ public class EchoBounceOrbItem extends Item {
         }
 
         if (player.isShiftKeyDown()) {
+            // Legacy stacks must be split before one orb can own a programming grid.
+            if (stack.getCount() != 1) return InteractionResultHolder.fail(stack);
             if (!level.isClientSide && player instanceof ServerPlayer sp) {
                 openPortableBench(sp, hand);
             }
@@ -260,21 +297,27 @@ public class EchoBounceOrbItem extends Item {
     }
 
     protected void openPortableBench(ServerPlayer player, InteractionHand hand) {
+        int hostSlot = OrbBenchMenu.hostSlotFor(player.getInventory(), hand);
+        ItemStack host = player.getInventory().getItem(hostSlot);
+        if (host.getCount() != 1 || !(host.getItem() instanceof EchoBounceOrbItem orbItem)) return;
+        int gridSize = orbItem.getOrCreateStats(host).getGridSize();
         NetworkHooks.openScreen(player,
                 new SimpleMenuProvider(
-                        (id, inv, p) -> new OrbBenchMenu(id, inv, hand),
+                        (id, inv, p) -> new OrbBenchMenu(id, inv, hostSlot, gridSize),
                         Component.translatable("container.echo_orb.portable_weave")
                 ),
-                buf -> buf.writeBoolean(hand == InteractionHand.MAIN_HAND));
+                buf -> {
+                    buf.writeVarInt(hostSlot);
+                    buf.writeVarInt(gridSize);
+                });
     }
 
     @Override
     public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltip, TooltipFlag flag) {
-        OrbStats stats = getOrCreateStats(stack);
+        OrbStats stats = OrbDeckEngine.computeEffectiveStats(getOrCreateStats(stack));
         if (OrbTethers.isLocked(stack)) {
             tooltip.add(Component.translatable("message.echo_orb.tether_locked").withStyle(ChatFormatting.LIGHT_PURPLE));
         }
-        var effective = OrbDeckEngine.computeEffectiveStats(stats);
 
         tooltip.add(Component.translatable("tooltip.echo_orb.summary",
                         stats.getGridSize(), stats.getGridSize(),
@@ -282,15 +325,16 @@ public class EchoBounceOrbItem extends Item {
                 .withStyle(ChatFormatting.AQUA));
 
         tooltip.add(Component.translatable("tooltip.echo_orb.modes",
-                        Component.translatable("tooltip.echo_orb.fluid." + stats.getFluidMode().name().toLowerCase()),
-                        Component.translatable("tooltip.echo_orb.recovery." + effective.getRecoveryMode().name().toLowerCase(java.util.Locale.ROOT)))
+                        Component.translatable("tooltip.echo_orb.fluid." + stats.getFluidMode().name().toLowerCase(Locale.ROOT)),
+                        Component.translatable("tooltip.echo_orb.recovery." + stats.getRecoveryMode().name().toLowerCase(Locale.ROOT)))
                 .withStyle(ChatFormatting.YELLOW));
 
         tooltip.add(Component.translatable("tooltip.echo_orb.physics",
                         stats.getMaxBounces(),
-                        String.format("%.2f", stats.getElasticity()),
-                        String.format("%.3f", stats.getGravity()),
-                        String.format("%.1f", stats.getSpread()))
+                        String.format(Locale.ROOT, "%.2f", stats.getElasticity()),
+                        String.format(Locale.ROOT, "%.3f", stats.getGravity()),
+                        String.format(Locale.ROOT, "%.2f", stats.getLaunchSpeed()),
+                        String.format(Locale.ROOT, "%.1f", stats.getSpread()))
                 .withStyle(ChatFormatting.GRAY));
 
         List<String> nonEmpty = stats.getNonEmptyRunes();

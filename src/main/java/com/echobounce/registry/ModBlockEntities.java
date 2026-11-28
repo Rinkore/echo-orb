@@ -2,6 +2,7 @@ package com.echobounce.registry;
 
 import com.echobounce.EchoBounceOrbMod;
 import com.echobounce.block.RepairPedestalBlockEntity;
+import com.echobounce.block.TemporaryRuneBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.registries.DeferredRegister;
@@ -15,6 +16,11 @@ public final class ModBlockEntities {
     public static final RegistryObject<BlockEntityType<RepairPedestalBlockEntity>> REPAIR_PEDESTAL =
             TYPES.register("repair_pedestal", () -> BlockEntityType.Builder.of(
                     RepairPedestalBlockEntity::new, ModBlocks.REPAIR_PEDESTAL.get()).build(null));
+
+    public static final RegistryObject<BlockEntityType<TemporaryRuneBlockEntity>> TEMPORARY_RUNE =
+            TYPES.register("temporary_rune", () -> BlockEntityType.Builder.of(TemporaryRuneBlockEntity::new,
+                    ModBlocks.TEMP_VOID_BRIDGE.get(), ModBlocks.GLIMMER_BEACON_BLOCK.get(),
+                    ModBlocks.REDSTONE_PULSE_NODE.get()).build(null));
 
     private ModBlockEntities() {}
 

@@ -15,7 +15,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "echo_orb:rune_mod_hitbox_up"
+        "recipe": "echo_orb:rune_child_track_mother"
       },
       "trigger": "minecraft:recipe_unlocked"
     }
@@ -28,7 +28,7 @@
   ],
   "rewards": {
     "recipes": [
-      "echo_orb:rune_mod_hitbox_up"
+      "echo_orb:rune_child_track_mother"
     ]
   },
   "sends_telemetry_event": false

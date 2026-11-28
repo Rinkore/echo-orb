@@ -19,7 +19,7 @@ public final class ModBlocks {
     public static final DeferredRegister<Block> BLOCKS =
             DeferredRegister.create(ForgeRegistries.BLOCKS, EchoBounceOrbMod.MOD_ID);
 
-    public static final RegistryObject<Block> TEMP_VOID_BRIDGE = BLOCKS.register("temp_void_bridge",
+    public static final RegistryObject<TempBridgeBlock> TEMP_VOID_BRIDGE = BLOCKS.register("temp_void_bridge",
             () -> new TempBridgeBlock(BlockBehaviour.Properties.of()
                     .mapColor(MapColor.COLOR_CYAN)
                     .strength(-1.0f, 3600000.0f)
@@ -27,7 +27,7 @@ public final class ModBlocks {
                     .lightLevel(s -> 7)
                     .sound(SoundType.AMETHYST)));
 
-    public static final RegistryObject<Block> GLIMMER_BEACON_BLOCK = BLOCKS.register("glimmer_beacon_block",
+    public static final RegistryObject<GlimmerLightBlock> GLIMMER_BEACON_BLOCK = BLOCKS.register("glimmer_beacon_block",
             () -> new GlimmerLightBlock(BlockBehaviour.Properties.of()
                     .replaceable()
                     .noCollission()

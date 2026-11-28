@@ -22,6 +22,7 @@ public class OrbStats {
     public static final String NBT_ROOT = "OrbStats";
     public static final int MIN_GRID_SIZE = 2;
     public static final int MAX_GRID_SIZE = 6;
+    public static final float BASE_HITBOX_SIZE = 0.32f;
 
     public enum FluidMode {
         NORMAL,
@@ -56,8 +57,8 @@ public class OrbStats {
         }
 
         /**
-         * Whether a chunk-unload/logout should preserve the orb for later recovery.
-         * DESTROY and NONE intentionally do not create an insurance copy.
+         * Whether interrupted flight (dimension transfer, logout or the void) is insured.
+         * Ordinary chunk unloads use entity persistence instead of insurance.
          */
         public boolean preservesOrbOnUnload() {
             return this == DROP || this == RETURN || this == TELEPORT;
@@ -70,12 +71,13 @@ public class OrbStats {
     private int durability = 1000;
     private float spread = 3.0f;
 
-    // Physics & ballistics attributes (normalized baseline across all tiers)
+    // Physics & ballistics attributes; item baselines are applied separately from flight snapshots.
     private float elasticity = 0.65f;
     private int maxBounces = 1;
     private float gravity = 0.045f;
     private float launchSpeed = 1.25f;
-    private float hitboxSize = 0.32f;
+    // Retained for legacy OrbStats NBT; normal flights use BASE_HITBOX_SIZE.
+    private float hitboxSize = BASE_HITBOX_SIZE;
     private FluidMode fluidMode = FluidMode.NORMAL;
     private boolean pierceEntities = false;
 
@@ -86,6 +88,8 @@ public class OrbStats {
     private final List<String> runes = new ArrayList<>();
     // Nested lower-tier Echo Orbs stored in backpack slots (slotIndex -> ItemStack)
     private final Map<Integer, ItemStack> nestedOrbs = new LinkedHashMap<>();
+    // Cargo is stored separately so it never gets interpreted as part of the rune program.
+    private final Map<Integer, ItemStack> storedItems = new LinkedHashMap<>();
 
     public OrbStats() {
         ensureCapacitySize();
@@ -140,25 +144,36 @@ public class OrbStats {
             }
         }
         tag.put("NestedOrbs", nestedList);
+        if (!storedItems.isEmpty()) {
+            ListTag items = new ListTag();
+            for (Map.Entry<Integer, ItemStack> entry : storedItems.entrySet()) {
+                CompoundTag item = new CompoundTag();
+                item.putInt("Slot", entry.getKey());
+                item.put("Stack", entry.getValue().save(new CompoundTag()));
+                items.add(item);
+            }
+            tag.put("StoredItems", items);
+        }
         return tag;
     }
 
     public void load(CompoundTag tag) {
+        // The deprecated AlwaysCast NBT key is ignored and never written again;
+        // remove this legacy key from the save format in the next major release.
         if (tag.contains("GridSize")) {
-            gridSize = Mth.clamp(tag.getInt("GridSize"), MIN_GRID_SIZE, MAX_GRID_SIZE);
+            setGridSize(tag.getInt("GridSize"));
         } else if (tag.contains("Capacity")) {
-            int cap = tag.getInt("Capacity");
-            gridSize = Mth.clamp((int) Math.ceil(Math.sqrt(cap)), MIN_GRID_SIZE, MAX_GRID_SIZE);
+            setGridSize((int) Math.ceil(Math.sqrt(tag.getInt("Capacity"))));
         }
-        if (tag.contains("MaxDurability")) maxDurability = Math.max(0, tag.getInt("MaxDurability"));
-        if (tag.contains("Durability")) durability = Mth.clamp(tag.getInt("Durability"), 0, maxDurability);
-        if (tag.contains("Spread")) spread = Mth.clamp(tag.getFloat("Spread"), -15.0f, 45.0f);
+        if (tag.contains("MaxDurability")) setMaxDurability(tag.getInt("MaxDurability"));
+        if (tag.contains("Durability")) setDurability(tag.getInt("Durability"));
+        if (tag.contains("Spread")) setSpread(tag.getFloat("Spread"));
 
-        if (tag.contains("Elasticity")) elasticity = Mth.clamp(tag.getFloat("Elasticity"), 0.30f, 0.88f);
-        if (tag.contains("MaxBounces")) maxBounces = Math.max(1, tag.getInt("MaxBounces"));
-        if (tag.contains("Gravity")) gravity = Mth.clamp(tag.getFloat("Gravity"), 0.005f, 0.12f);
-        if (tag.contains("LaunchSpeed")) launchSpeed = Mth.clamp(tag.getFloat("LaunchSpeed"), 0.4f, 2.0f);
-        if (tag.contains("HitboxSize")) hitboxSize = Mth.clamp(tag.getFloat("HitboxSize"), 0.25f, 1.0f);
+        if (tag.contains("Elasticity")) setElasticity(tag.getFloat("Elasticity"));
+        if (tag.contains("MaxBounces")) setMaxBounces(tag.getInt("MaxBounces"));
+        if (tag.contains("Gravity")) setGravity(tag.getFloat("Gravity"));
+        if (tag.contains("LaunchSpeed")) setLaunchSpeed(tag.getFloat("LaunchSpeed"));
+        if (tag.contains("HitboxSize")) setHitboxSize(tag.getFloat("HitboxSize"));
         if (tag.contains("FluidMode")) fluidMode = FluidMode.fromName(tag.getString("FluidMode"));
         if (tag.contains("PierceEntities")) pierceEntities = tag.getBoolean("PierceEntities");
         if (tag.contains("RecoveryMode")) recoveryMode = RecoveryMode.fromName(tag.getString("RecoveryMode"));
@@ -183,6 +198,17 @@ public class OrbStats {
                 if (slot >= 0 && slot < getCapacity() && !s.isEmpty()) {
                     nestedOrbs.put(slot, s);
                 }
+            }
+        }
+
+        storedItems.clear();
+        ListTag items = tag.getList("StoredItems", Tag.TAG_COMPOUND);
+        for (int i = 0; i < items.size(); i++) {
+            CompoundTag item = items.getCompound(i);
+            int slot = item.getInt("Slot");
+            if (slot >= 0 && slot < cap && getRuneAt(slot).isEmpty() && getNestedOrbAt(slot).isEmpty()) {
+                ItemStack stack = ItemStack.of(item.getCompound("Stack"));
+                if (!stack.isEmpty()) storedItems.put(slot, stack);
             }
         }
     }
@@ -210,33 +236,32 @@ public class OrbStats {
         durability = Mth.clamp(durability + amount, 0, maxDurability);
     }
 
-    private static void applyNormalizedBaseline(OrbStats stats) {
-        stats.setMaxDurability(1000);
-        stats.setDurability(1000);
-        stats.setSpread(3.0f);
-        stats.setElasticity(0.65f);
-        stats.setMaxBounces(1);
-        stats.setGravity(0.045f);
-        stats.setLaunchSpeed(1.25f);
-        stats.setHitboxSize(0.32f);
-        stats.setFluidMode(FluidMode.NORMAL);
-        stats.setPierceEntities(false);
+    public static OrbStats createForItem(int defaultGridSize, RecoveryMode defaultRecoveryMode) {
+        OrbStats stats = new OrbStats();
+        stats.setGridSize(defaultGridSize);
+        stats.setRecoveryMode(defaultRecoveryMode);
+        stats.applyItemBallisticBaseline(defaultGridSize);
+        return stats;
+    }
+
+    // Use the item's registered tier, not the grid size stored in NBT.
+    public void applyItemBallisticBaseline(int defaultGridSize) {
+        setMaxBounces(defaultGridSize >= 4 ? 2 : 1);
+        setSpread(defaultGridSize <= 2 ? 15.0f : defaultGridSize == 3 ? 10.0f : 5.0f);
+        setLaunchSpeed(switch (defaultGridSize) {
+            case 2 -> 0.9f;
+            case 3 -> 1.0f;
+            case 4 -> 1.1f;
+            default -> 1.25f;
+        });
     }
 
     public static OrbStats createConsumable() {
-        OrbStats stats = new OrbStats();
-        applyNormalizedBaseline(stats);
-        stats.setGridSize(2); // 2x2
-        stats.setRecoveryMode(RecoveryMode.NONE);
-        return stats;
+        return createForItem(2, RecoveryMode.NONE);
     }
 
     public static OrbStats createApprentice() {
-        OrbStats stats = new OrbStats();
-        applyNormalizedBaseline(stats);
-        stats.setGridSize(3); // 3x3
-        stats.setRecoveryMode(RecoveryMode.NONE);
-        return stats;
+        return createForItem(3, RecoveryMode.NONE);
     }
 
     public int getDestroyShardYield() {
@@ -278,7 +303,10 @@ public class OrbStats {
     public void setLaunchSpeed(float launchSpeed) { this.launchSpeed = Mth.clamp(launchSpeed, 0.4f, 2.0f); }
 
     public float getHitboxSize() { return hitboxSize; }
-    public void setHitboxSize(float hitboxSize) { this.hitboxSize = Mth.clamp(hitboxSize, 0.08f, 1.5f); }
+    public void setHitboxSize(float hitboxSize) { this.hitboxSize = clampHitboxSize(hitboxSize); }
+    public static float clampHitboxSize(float hitboxSize) {
+        return Float.isFinite(hitboxSize) ? Mth.clamp(hitboxSize, 0.08f, 1.5f) : BASE_HITBOX_SIZE;
+    }
 
     public FluidMode getFluidMode() { return fluidMode; }
     public void setFluidMode(FluidMode fluidMode) { this.fluidMode = fluidMode; }
@@ -310,6 +338,19 @@ public class OrbStats {
         ensureCapacitySize();
         if (index >= 0 && index < runes.size()) {
             runes.set(index, runeId == null ? "" : runeId);
+        }
+    }
+
+    public ItemStack getStoredItemAt(int index) {
+        return storedItems.getOrDefault(index, ItemStack.EMPTY);
+    }
+
+    public void setStoredItemAt(int index, ItemStack stack) {
+        if (index < 0 || index >= getCapacity()) return;
+        if (stack.isEmpty()) {
+            storedItems.remove(index);
+        } else {
+            storedItems.put(index, stack.copy());
         }
     }
 

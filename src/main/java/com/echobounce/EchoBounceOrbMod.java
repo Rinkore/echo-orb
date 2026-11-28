@@ -27,6 +27,7 @@ public class EchoBounceOrbMod {
 
     public EchoBounceOrbMod() {
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, EchoOrbConfig.SPEC, "echo_orb-common.toml");
+        ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, EchoOrbConfig.SERVER_SPEC, "echo_orb-server.toml");
         IEventBus modEventBus = FMLJavaModLoadingContext.get().getModEventBus();
         ModBlocks.register(modEventBus);
         ModBlockEntities.register(modEventBus);

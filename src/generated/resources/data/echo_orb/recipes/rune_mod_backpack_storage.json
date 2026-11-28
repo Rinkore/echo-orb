@@ -6,13 +6,10 @@
       "item": "echo_orb:blank_rune"
     },
     {
-      "item": "minecraft:piston"
-    },
-    {
-      "item": "minecraft:feather"
+      "item": "minecraft:chest"
     }
   ],
   "result": {
-    "item": "echo_orb:rune_support_dir_up"
+    "item": "echo_orb:rune_mod_backpack_storage"
   }
 }

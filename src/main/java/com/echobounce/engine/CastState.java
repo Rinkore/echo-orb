@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Aggregated state for a single cast block (active runes + stacked modifiers).
+ * State for one drawn MAIN (plus its linked runes), or a standalone ballistic bounce.
  */
 public class CastState {
 
@@ -38,10 +38,12 @@ public class CastState {
 
     public record NestedOrbEntry(int slotIndex, ItemStack stack) {}
 
+    record DelayedTrigger(String id, CastState payload) {}
+    // Unpaid draw-time triggers are transient. Once paid, the engine persists their payloads.
+    final List<DelayedTrigger> delayedTriggers = new ArrayList<>();
+
     public int rawDurabilityCost = 0;
     public int participatingRunes = 0;
-    public int flatExtraCost = 0;
-    boolean overloadCore;
     public float durabilityMultiplier = 1.0f;
     public final List<String> activeRunes = new ArrayList<>();
     public final List<String> drawnRunes = new ArrayList<>();
@@ -52,7 +54,7 @@ public class CastState {
                 : 1.0 + 0.15 * Math.pow(participatingRunes - 3, 1.5);
         long base = rawDurabilityCost <= 0 ? 0
                 : Math.max(1, Math.round(rawDurabilityCost * (double) durabilityMultiplier * overload));
-        return (int) Math.min(Integer.MAX_VALUE, base + flatExtraCost);
+        return (int) Math.min(Integer.MAX_VALUE, base);
     }
 
     public boolean isEmpty() {
@@ -83,7 +85,6 @@ public class CastState {
         tag.putString("SplitPattern", splitPattern);
         tag.putInt("RawCost", rawDurabilityCost);
         tag.putInt("ParticipatingRunes", participatingRunes);
-        tag.putInt("FlatExtraCost", flatExtraCost);
         tag.putFloat("DurabilityMult", durabilityMultiplier);
 
         ListTag actives = new ListTag();
@@ -129,7 +130,6 @@ public class CastState {
         if (tag.contains("SplitPattern")) s.splitPattern = tag.getString("SplitPattern");
         s.rawDurabilityCost = tag.getInt("RawCost");
         s.participatingRunes = tag.getInt("ParticipatingRunes");
-        s.flatExtraCost = tag.getInt("FlatExtraCost");
         s.durabilityMultiplier = tag.contains("DurabilityMult") ? tag.getFloat("DurabilityMult") : 1.0f;
 
         ListTag actives = tag.getList("ActiveRunes", Tag.TAG_STRING);

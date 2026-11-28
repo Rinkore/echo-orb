@@ -19,11 +19,16 @@ import java.util.Set;
  */
 public final class RuneRegistry {
 
+    public static final String BACKPACK_STORAGE = "mod_backpack_storage";
+
     private static final Map<String, RuneDefinition> RUNES = new LinkedHashMap<>();
-    private static final Set<String> DISABLED = Set.of("material_sensor");
+    // Deprecated save compatibility IDs only; remove their registrations in the next major release.
+    private static final Set<String> DISABLED = Set.of("material_sensor", "mod_hitbox_up", "mod_hitbox_down",
+            "support_dir_up", "support_dir_down", "support_dir_left", "support_dir_right", "support_overload_core",
+            "time_slow", "excavate_3x3", "healing_wave", "echo_cond_skip");
 
     static {
-        // 1. MAIN RUNES (19) - Grouped by Subcategory: IMPACT -> MOTION -> TERRAIN -> DEVICE -> LIFE
+        // 1. MAIN RUNES - Grouped by Subcategory: IMPACT -> MOTION -> TERRAIN -> DEVICE -> LIFE
         // IMPACT (力场)
         stackable("shockwave", RuneCategory.MAIN, RuneSubcategory.IMPACT, 2, 1, 0, true);
         stackable("singularity_pull", RuneCategory.MAIN, RuneSubcategory.IMPACT, 3, 2, 0, true);
@@ -35,6 +40,7 @@ public final class RuneRegistry {
         stackable("owner_homing", RuneCategory.MAIN, RuneSubcategory.MOTION, 1, 2, 0, true);
         stackable("blink_teleport", RuneCategory.MAIN, RuneSubcategory.MOTION, 4, 2, 0, true);
         stackable("swap_position", RuneCategory.MAIN, RuneSubcategory.MOTION, 4, 3, 0, true);
+        stackable("speed_surge", RuneCategory.MAIN, RuneSubcategory.MOTION, 8, 2, 0, true);
 
         // TERRAIN (地形)
         stackable("precision_mine", RuneCategory.MAIN, RuneSubcategory.TERRAIN, 1, 1, 0, true);
@@ -55,12 +61,13 @@ public final class RuneRegistry {
         stackable("area_harvest", RuneCategory.MAIN, RuneSubcategory.LIFE, 2, 2, 0, true);
         stackable("healing_wave", RuneCategory.MAIN, RuneSubcategory.LIFE, 4, 2, 0, true);
 
-        // 2. SUPPORT RUNES (16) - Grouped by Subcategory: AMPLIFY -> MULTICAST -> SPLIT -> HARVEST -> WARD
+        // 2. SUPPORT RUNES - Grouped by Subcategory: AMPLIFY -> MULTICAST -> SPLIT -> HARVEST -> WARD
         // AMPLIFY (增幅)
         stackable("power_amp", RuneCategory.SUPPORT, RuneSubcategory.AMPLIFY, 1, 2, 0, false);
         stackable("area_expand", RuneCategory.SUPPORT, RuneSubcategory.AMPLIFY, 1, 2, 0, false);
         stackable("duration_extend", RuneCategory.SUPPORT, RuneSubcategory.AMPLIFY, 1, 2, 0, false);
         stackable("support_relay", RuneCategory.SUPPORT, RuneSubcategory.AMPLIFY, 0, 2, 0, false);
+        stackable("support_use_limit", RuneCategory.SUPPORT, RuneSubcategory.AMPLIFY, 0, 2, 0, false);
         stackable("support_insulator", RuneCategory.SUPPORT, RuneSubcategory.WARD, 0, 1, 0, false);
         for (String direction : List.of("up", "down", "left", "right")) {
             stackable("support_dir_" + direction, RuneCategory.SUPPORT, RuneSubcategory.AMPLIFY, 1, 2, 0, false);
@@ -68,9 +75,9 @@ public final class RuneRegistry {
         unique("support_overload_core", RuneCategory.SUPPORT, RuneSubcategory.AMPLIFY, 0, 4, 0, false);
 
         // MULTICAST (连发)
-        stackable("double_cast", RuneCategory.SUPPORT, RuneSubcategory.MULTICAST, 1, 2, 1, false);
-        stackable("triple_cast", RuneCategory.SUPPORT, RuneSubcategory.MULTICAST, 2, 3, 2, false);
-        stackable("quad_cast", RuneCategory.SUPPORT, RuneSubcategory.MULTICAST, 3, 4, 3, false);
+        stackable("double_cast", RuneCategory.SUPPORT, RuneSubcategory.MULTICAST, 0, 2, 1, false);
+        stackable("triple_cast", RuneCategory.SUPPORT, RuneSubcategory.MULTICAST, 0, 3, 2, false);
+        stackable("quad_cast", RuneCategory.SUPPORT, RuneSubcategory.MULTICAST, 0, 4, 3, false);
 
         // SPLIT (分裂)
         exclusive("split_two", RuneCategory.SUPPORT, RuneSubcategory.SPLIT, 2, 2, 0, false, RuneStackGroup.SPLIT);
@@ -82,13 +89,13 @@ public final class RuneRegistry {
         // HARVEST (采掘)
         unique("magnet_pickup", RuneCategory.SUPPORT, RuneSubcategory.HARVEST, 1, 1, 0, false);
         unique("silk_touch", RuneCategory.SUPPORT, RuneSubcategory.HARVEST, 2, 3, 0, false);
-        stackable("fortune_amp", RuneCategory.SUPPORT, RuneSubcategory.HARVEST, 2, 3, 0, false);
+        unique("fortune_amp", RuneCategory.SUPPORT, RuneSubcategory.HARVEST, 2, 3, 0, false);
 
         // WARD (守护)
         unique("terrain_protect", RuneCategory.SUPPORT, RuneSubcategory.WARD, 0, 1, 0, false);
         unique("ally_exempt", RuneCategory.SUPPORT, RuneSubcategory.WARD, 0, 1, 0, false);
 
-        // 3. MODIFIER RUNES (25) - Grouped by Subcategory: KINETIC -> PHASE -> RECOVERY -> WARD
+        // 3. MODIFIER RUNES - Grouped by Subcategory: KINETIC -> PHASE -> RECOVERY -> WARD
         // KINETIC (物理)
         stackable("speed_boost", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 1, 0, false);
         stackable("air_brake", RuneCategory.MODIFIER, RuneSubcategory.KINETIC, 0, 1, 0, false);
@@ -125,8 +132,9 @@ public final class RuneRegistry {
         // WARD (守护)
         unique("mod_ore_filter", RuneCategory.MODIFIER, RuneSubcategory.WARD, 0, 2, 0, false);
         unique("mod_orb_immune", RuneCategory.MODIFIER, RuneSubcategory.WARD, 0, 2, 0, false);
+        unique("mod_backpack_storage", RuneCategory.MODIFIER, RuneSubcategory.WARD, 0, 1, 0, false);
 
-        // 4. ECHO RUNES (7) - Grouped by Subcategory: TRIGGER -> META
+        // 4. ECHO RUNES - Grouped by Subcategory: TRIGGER -> META
         // TRIGGER (触发)
         stackable("trigger_on_hit", RuneCategory.ECHO, RuneSubcategory.TRIGGER, 1, 2, 0, false);
         stackable("trigger_timer", RuneCategory.ECHO, RuneSubcategory.TRIGGER, 1, 2, 0, false);
@@ -135,6 +143,7 @@ public final class RuneRegistry {
 
         stackable("echo_counter", RuneCategory.ECHO, RuneSubcategory.META, 0, 2, 0, false);
         unique("echo_threshold", RuneCategory.ECHO, RuneSubcategory.META, 0, 2, 0, false);
+        unique("echo_low_speed", RuneCategory.ECHO, RuneSubcategory.META, 0, 2, 0, false);
         unique("echo_cond_skip", RuneCategory.ECHO, RuneSubcategory.META, 1, 3, 0, false);
 
         // META (元编程)

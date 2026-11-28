@@ -6,13 +6,13 @@
       "item": "echo_orb:blank_rune"
     },
     {
-      "item": "minecraft:piston"
+      "item": "minecraft:fire_charge"
     },
     {
-      "item": "minecraft:stick"
+      "item": "minecraft:sugar"
     }
   ],
   "result": {
-    "item": "echo_orb:rune_support_dir_left"
+    "item": "echo_orb:rune_speed_surge"
   }
 }

@@ -2,16 +2,15 @@
   "values": [
     "echo_orb:rune_shockwave",
     "echo_orb:rune_singularity_pull",
-    "echo_orb:rune_time_slow",
     "echo_orb:rune_grapple_pull",
     "echo_orb:rune_void_platform",
     "echo_orb:rune_owner_homing",
     "echo_orb:rune_blink_teleport",
     "echo_orb:rune_swap_position",
+    "echo_orb:rune_speed_surge",
     "echo_orb:rune_precision_mine",
     "echo_orb:rune_sponge_absorb",
     "echo_orb:rune_obsidian_condense",
-    "echo_orb:rune_excavate_3x3",
     "echo_orb:rune_glimmer_beacon",
     "echo_orb:rune_redstone_pulse",
     "echo_orb:rune_redstone_entity_counter",
@@ -19,7 +18,6 @@
     "echo_orb:rune_mechanical_toggle",
     "echo_orb:rune_echo_radar",
     "echo_orb:rune_vitality_pulse",
-    "echo_orb:rune_area_harvest",
-    "echo_orb:rune_healing_wave"
+    "echo_orb:rune_area_harvest"
   ]
 }

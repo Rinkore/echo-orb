@@ -6,10 +6,13 @@
       "item": "echo_orb:blank_rune"
     },
     {
-      "item": "minecraft:rabbit_foot"
+      "item": "minecraft:compass"
+    },
+    {
+      "item": "minecraft:amethyst_shard"
     }
   ],
   "result": {
-    "item": "echo_orb:rune_mod_hitbox_down"
+    "item": "echo_orb:rune_child_track_mother"
   }
 }

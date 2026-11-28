@@ -15,7 +15,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "echo_orb:rune_support_dir_left"
+        "recipe": "echo_orb:rune_speed_surge"
       },
       "trigger": "minecraft:recipe_unlocked"
     }
@@ -28,7 +28,7 @@
   ],
   "rewards": {
     "recipes": [
-      "echo_orb:rune_support_dir_left"
+      "echo_orb:rune_speed_surge"
     ]
   },
   "sends_telemetry_event": false

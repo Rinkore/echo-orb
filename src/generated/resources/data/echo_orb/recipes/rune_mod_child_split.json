@@ -6,13 +6,13 @@
       "item": "echo_orb:blank_rune"
     },
     {
-      "item": "minecraft:piston"
+      "item": "minecraft:echo_shard"
     },
     {
-      "item": "minecraft:flint"
+      "item": "minecraft:prismarine_crystals"
     }
   ],
   "result": {
-    "item": "echo_orb:rune_support_dir_down"
+    "item": "echo_orb:rune_mod_child_split"
   }
 }

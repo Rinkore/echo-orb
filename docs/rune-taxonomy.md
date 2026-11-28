@@ -1,174 +1,67 @@
-# 回声球符文细分分类与配色方案
+# 回声球符文分类与叠加
 
-## 1. 要解决的问题
+当前共有 **74 枚启用符文**：主要 19、辅助 19、修饰 27、回响 9。另有 12 个仅为旧档保留的物品 ID，不计入启用数。参见[核心机制](core-mechanics.md)了解连发、世界权限与回收规则。
 
-旧界面只有 4 个大类，并且叠加提示写成：
+## 三层分类
 
-> 类别：修饰符文
-> 叠加性：同类模式符文不可叠加（后者覆盖）
+| 层级 | 作用 | 是否限制叠加 |
+| --- | --- | --- |
+| 大类（Role） | 决定在网格中何时、在哪里生效 | 否 |
+| 流派（School） | 描述功能，决定物品名与槽位边框色 | 否 |
+| 叠加规则 / 互斥组（Stack Rule / Group） | 决定同名或同组效果能否并存 | 是 |
 
-这会让玩家误以为“同一个大类里的符文都不能叠加”。实际上：
+| 大类 | 数量 | 意义 | 基础色 |
+| --- | ---: | --- | --- |
+| `MAIN` 主要 | 19 | 产生动作，按网格扫描顺序抽取。 | `#38BDF8` |
+| `SUPPORT` 辅助 | 19 | 通过直接邻接或中继连接辅助主要节点。 | `#F59E0B` |
+| `MODIFIER` 修饰 | 27 | 修改整个球的飞行、相位、回收或背包等属性。 | `#4ADE80` |
+| `ECHO` 回响 | 9 | 为直接邻接的主节点增加触发、条件或复读。 | `#C084FC` |
 
-- 同为大类的两枚 `极速推进` 可以叠加；
-- 同为大类的 `威力增幅` 可以叠加；
-- 只有 `回收`、`分裂`、`流体` 这类**明确互斥的组**，以及**同名唯一**的符文才不能重复生效。
+## 流派与成员
 
-因此本次方案把“分类”和“叠加限制”彻底拆开，形成三层模型。
+同一流派并不意味着互斥。符文以注册短 ID 列出（物品 ID 使用 `echo_orb:rune_` 前缀）。
 
-## 2. 三层模型
-
-| 层级 | 作用 | 是否限制叠加 | 视觉表达 |
+| 流派 | 大类 | 色值 | 启用成员 |
 | --- | --- | --- | --- |
-| 大类 Role | 决定符文在背包里的行为位置：主要 / 辅助 / 修饰 / 回响 | **不限制** | 大类色系、行为说明 |
-| 流派 School | 更细的功能标签，例如力场、位移、回收、触发 | **不限制** | 物品名颜色、槽位边框、提示行 |
-| 叠加组 Stack Group | 真正互斥的效果组，例如回收、分裂、流体 | **限制** | 红色冲突提示、明确的叠加文案 |
+| `IMPACT` 力场 | 主要 | `#22D3EE` | `shockwave`、`singularity_pull` |
+| `MOTION` 位移 | 主要 | `#60A5FA` | `grapple_pull`、`void_platform`、`owner_homing`、`blink_teleport`、`swap_position`、`speed_surge` |
+| `TERRAIN` 地形 | 主要 | `#14B8A6` | `precision_mine`、`sponge_absorb`、`obsidian_condense` |
+| `DEVICE` 机关 | 主要 | `#818CF8` | `glimmer_beacon`、`redstone_pulse`、`redstone_entity_counter`、`redstone_signal_sampler`、`mechanical_toggle`、`echo_radar` |
+| `LIFE` 生命 | 主要 | `#10B981` | `vitality_pulse`、`area_harvest` |
+| `AMPLIFY` 增幅 | 辅助 | `#FBBF24` | `power_amp`、`area_expand`、`duration_extend`、`support_relay`、`support_use_limit` |
+| `MULTICAST` 连发 | 辅助 | `#FB923C` | `double_cast`、`triple_cast`、`quad_cast` |
+| `SPLIT` 分裂 | 辅助 | `#FDE047` | `split_two`、`split_three`、`star_burst`、`cluster_bomb`、`child_track_mother` |
+| `HARVEST` 采掘 | 辅助 | `#A3E635` | `magnet_pickup`、`silk_touch`、`fortune_amp` |
+| `WARD` 守护 | 辅助 / 修饰 | `#F87171` | `support_insulator`、`terrain_protect`、`ally_exempt` / `mod_ore_filter`、`mod_orb_immune`、`mod_backpack_storage` |
+| `KINETIC` 物理 | 修饰 | `#4ADE80` | `speed_boost`、`air_brake`、`mod_elasticity_up`、`mod_elasticity_down`、`mod_gravity_up`、`mod_gravity_down`、`mod_bounces_up`、`mod_bounces_down`、`precision_focus`、`mod_scatter`、`ground_hug`、`brief_hover`、`homing`、`mod_impact_lock`、`mod_child_split` |
+| `PHASE` 相位 | 修饰 | `#94A3B8` | `mod_fluid_bounce`、`mod_fluid_pass`、`mod_pierce`、`phase_through` |
+| `RECOVERY` 回收 | 修饰 | `#F472B6` | `mod_recovery_drop`、`mod_recovery_destroy`、`mod_recovery_return`、`mod_recovery_teleport`、`mod_recovery_tether` |
+| `TRIGGER` 触发 | 回响 | `#C084FC` | `trigger_on_hit`、`trigger_timer`、`trigger_deathrattle` |
+| `META` 元编程 | 回响 | `#E879F9` | `echo_counter`、`echo_threshold`、`echo_low_speed`、`meta_echo_repeat`、`meta_alpha`、`meta_omega` |
 
-核心文案原则：
+## 叠加与连发
 
-1. 大类行永远带“**不限制叠加**”；
-2. 流派行只描述功能，不写“同类不可叠加”；
-3. 互斥只出现在“叠加：同组互斥 ·「回收」……”这一行。
+- **可叠加 (`STACKABLE`)**：同名可多枚生效，例如威力增幅、极速推进；仍遵守各自的数值上限及连接规则。
+- **同名唯一 (`UNIQUE_BY_NAME`)**：同一结算范围内只计一枚。例如同一节点的两枚精准采集只算一枚，但不因此排斥时运增幅；具体效果仍可有优先级。
+- **同组互斥 (`UNIQUE_BY_TYPE`)**：同一结算范围内按槽位顺序取最后生效者。流派同名不代表其成员都属于互斥组。
 
-修改后的符文提示示例：
+| 互斥组 | 范围 | 成员 |
+| --- | --- | --- |
+| `RECOVERY` 回收 | 全局 | 五种回收修饰符文。`NONE` 是无回收符文的默认模式。 |
+| `FLUID` 流体 | 全局 | 水上漂、幽灵潜行。`PASS` 完全忽略水/岩浆的流体阻力与推力。 |
+| `TRACKING` 追踪 | 全局 | 自瞄追踪、首响锁定。 |
+| `SPLIT` 分裂 | 单个主节点的连接范围（含中继）；可达槽位中槽号最大者生效 | 二分裂、三叉分裂、星形爆散、子母弹。子球归母不属于此互斥组。 |
 
-```text
-大类：修饰符文（大类本身不限制叠加）
-流派：回收
-耐久消耗：0
-T2 阶
-叠加：同组互斥 ·「回收」按槽位顺序，后一枚生效
-回收时摧毁球体：按剩余耐久掉落紫水晶碎片，并安全抛出携带物。
-```
+连发按物理槽位对整跳去重，仅增加抽取数。抽出的每个主节点独立结算相连辅助与回响、分裂、参与数和耐久。未能支付的节点和后续节点不执行，先前已执行的节点不撤销。
 
-英文：
+## 获取与预览
 
-```text
-Role: Modifier (the role itself does not restrict stacking)
-School: Recovery
-Durability Cost: 0
-Tier 2
-Stacking: exclusive group "Recovery" (only the last rune in slot order applies)
-Destroys the orb on recovery, salvaging amethyst shards ...
-```
+- 单一 **Echo Orb** 创造标签页支持按大类与流派过滤；符文石形状区分大类，镶嵌色与槽位边框标识流派。红色冲突提示表示叠加限制，不是同流派限制。
+- 隔绝符文由空白符文与黏土球合成，减弹符文保留白羊毛，地形保护改用烧制红砖。归巢追踪、子球归母、连锁分裂分别使用空白符文配指南针与末影珍珠、指南针与紫水晶碎片、回响碎片与海晶砂粒（Prismarine Crystals）。
+- 以下三枚均为无序合成：提速用空白符文、火焰弹和糖；回响：低速阈值用空白符文、蜂蜜瓶和红石比较器；限次用空白符文、时钟和红石火把。
+- 百纳符文用空白符文与箱子无序合成。装入背包后，其他槽可收纳普通物品并按原有上限堆叠；取下百纳符文后仍可取出已存物品，但不能继续放入。潜影盒等禁止嵌套的物品不可放入。
+- 高阶球与进阶符文还可从结构箱获取；普通世界生成不会给球附带内置符文。
 
-## 3. 大类与流派
+## 废弃与兼容
 
-### 3.1 大类（保留原有 4 类）
-
-| 大类 | 中文 | 行为 | 基础色 |
-| --- | --- | --- | --- |
-| MAIN | 主要符文 | 产生实际的世界 / 实体效果 | `#38BDF8` 天青 |
-| SUPPORT | 辅助符文 | 增强 3×3 邻接的主要符文 | `#F59E0B` 琥珀 |
-| MODIFIER | 修饰符文 | 修改球体物理、弹道、相位、回收属性 | `#4ADE80` 翠绿 |
-| ECHO | 回响符文 | 被邻接主要符文触发 | `#C084FC` 紫罗兰 |
-
-### 3.2 15 个流派与配色
-
-| 大类 | 流派 | 中文 | 英文 | 颜色 | 色名 | 成员 |
-| --- | --- | --- | --- | --- | --- | --- |
-| MAIN | IMPACT | 力场 | Force | `#22D3EE` | 电光青 | 冲击波、奇点牵引、时间缓滞 |
-| MAIN | MOTION | 位移 | Mobility | `#60A5FA` | 天蓝 | 闪现传送、移形换位、钩索拉取、虚空踏板 |
-| MAIN | TERRAIN | 地形 | Terrain | `#2DD4BF` | 碧海青 | 碎岩挖掘、精准采掘、吸水海绵、黑曜石凝结 |
-| MAIN | DEVICE | 机关 | Apparatus | `#818CF8` | 暮蓝 | 微光信标、回声雷达、红石脉冲、机械拨动 |
-| MAIN | LIFE | 生命 | Vitality | `#34D399` | 翡翠绿 | 生机脉冲、范围收割、磁力拾取、治愈波动 |
-| SUPPORT | AMPLIFY | 增幅 | Amplify | `#FBBF24` | 琥珀黄 | 威力增幅、范围扩大、持久延长 |
-| SUPPORT | MULTICAST | 连发 | Multicast | `#FB923C` | 橘橙 | 双重触发、三重触发、四重触发 |
-| SUPPORT | SPLIT | 分裂 | Split | `#FDE047` | 柠檬黄 | 二分裂、三叉分裂、星形爆散、子母弹 |
-| SUPPORT | HARVEST | 采掘 | Harvest | `#A3E635` | 青柠 | 精准采集、时运增幅 |
-| SUPPORT / MODIFIER | WARD | 守护 | Ward | `#F87171` | 珊瑚红 | 地形保护、友军豁免、孤立护盾 |
-| MODIFIER | KINETIC | 物理 | Kinetics | `#4ADE80` | 翠绿 | 极速推进、空气刹车、弹性/重力/弹跳/碰撞体积增减、精准聚焦、狂野散射、自瞄追踪、地面贴行、短暂悬停 |
-| MODIFIER | PHASE | 相位 | Phase | `#94A3B8` | 雾灰蓝 | 水上漂、幽灵潜行、实体穿透、相位穿墙 |
-| MODIFIER | RECOVERY | 回收 | Recovery | `#F472B6` | 品红 | 稳固锚定、忠诚附魔、虚空折跃、自毁协议 |
-| ECHO | TRIGGER | 触发 | Trigger | `#C084FC` | 紫罗兰 | 回响：命中实体、定时空中、终末亡语、材质传感 |
-| ECHO | META | 元编程 | Metaprogramming | `#E879F9` | 洋红 | 首响复读、末响复读、余韵重奏 |
-
-> `WARD` 是跨大类流派，因此同时出现在辅助与修饰的成员中；这不会改变大类的行为规则。
-
-### 3.3 配色原则
-
-1. **保留大类锚点**：主要偏青蓝、辅助偏琥珀橙黄、修饰偏绿青、回响偏紫品红。玩家先看色系知道“它在哪里生效”，再看具体色相知道“它做什么”。
-2. **同色系内拉开明度 / 色相**：
-   - 力场 `#22D3EE` → 位移 `#60A5FA` → 地形 `#2DD4BF`，分别偏青、偏蓝、偏绿。
-   - 增幅 `#FBBF24` → 连发 `#FB923C` → 分裂 `#FDE047` → 采掘 `#A3E635`，从琥珀过渡到青柠。
-3. **互斥组单独高亮**：回收使用品红 `#F472B6`，与修饰大类的翠绿明显区分；在背包里悬停回收符文时，其他回收符文会显示红框。
-4. **不依赖颜色单独传达信息**：所有颜色都配中文 / 英文流派名，色盲玩家仍可通过文字与图标识别。
-5. **可读性**：所有强调色在深色提示框上保持足够亮度；不使用纯黑、纯灰作为功能色。
-
-## 4. 叠加规则
-
-| 规则 | 含义 | 提示颜色 | 示例 |
-| --- | --- | --- | --- |
-| `STACKABLE` | 每枚都生效，同流派可重复 | 绿色 | 威力增幅 ×3、极速推进 ×2 |
-| `UNIQUE_BY_NAME` | 同名只生效一枚，重复装入无效 | 红色 | 地形保护、精准采集、友军豁免…… |
-| `UNIQUE_BY_TYPE` | 同组仅一枚生效（按槽位顺序取最后） | 红色 | 回收组、分裂组、流体组 |
-
-### 4.1 互斥组
-
-| 组 | 范围 | 成员 | 结算方式 |
-| --- | --- | --- | --- |
-| `RECOVERY` 回收 | 全局 | 稳固锚定、忠诚附魔、虚空折跃、自毁协议 | 按槽位顺序，后一枚覆盖 |
-| `FLUID` 流体 | 全局 | 水上漂、幽灵潜行 | 按槽位顺序，后一枚覆盖 |
-| `SPLIT` 分裂 | 3×3 邻接 | 二分裂、三叉分裂、星形爆散、子母弹 | 同一主要符文仅一枚生效；不同主要符文可各带一枚 |
-
-### 4.2 同名唯一清单
-
-`地形保护`、`精准采集`、`友军豁免`、`实体穿透`、`自瞄追踪`、`地面贴行`、`相位穿墙`、`孤立护盾`。
-
-同名唯一不是“同流派互斥”。例如两枚 `精准采集` 只生效一枚，但 `精准采集` 与 `时运增幅` 可以同时生效。
-
-## 5. 新增「自毁回收」符文
-
-### 5.1 定义
-
-| 字段 | 值 |
-| --- | --- |
-| ID | `mod_recovery_destroy` |
-| 中文名 | 自毁协议 |
-| 英文名 | Self-Destruct Protocol |
-| 大类 / 流派 | MODIFIER / RECOVERY |
-| 叠加 | `UNIQUE_BY_TYPE`，组 `RECOVERY` |
-| 耐久消耗 | 0 |
-| 阶级 | T2 |
-| 配方 | 空白符文 + 紫水晶碎片 + 火药 |
-
-### 5.2 结算行为
-
-`DESTROY` 是第 5 种回收形态：
-
-1. 与其它回收一样，先结算死亡回响（终末亡语）；
-2. 球体本身被摧毁，**不返还球体物品**；
-3. 携带物在摧毁点安全抛出，不会随球体一起消失；
-4. 按剩余耐久折算紫水晶碎片：
-   `碎片数 = min(4, ceil(剩余耐久 / 250))`；
-   满耐久 1000 最多 4 片，低于 1 片时按 1 片计；
-5. 播放紫水晶破碎音效与附魔 / 末地烛粒子；
-6. 不进入区块卸载保险：`DESTROY` 与 `NONE` 都不会在卸载时备份球体。
-
-### 5.3 为什么给碎片
-
-纯删除会让“自毁”严格劣于“原地掉落”，成为无人选择的下下签。折算紫水晶碎片有以下好处：
-
-- 与铁砧 250 耐久 / 碎片的经济体系一致；
-- 满耐久球最多返还 4 片，而学徒球配方本身就需要 4 片紫水晶加其它材料，无法套利；
-- 保留“牺牲球体换回部分资源”的取舍，而不是单纯惩罚。
-
-### 5.4 兼容性
-
-- NBT 仍使用字符串 `RecoveryMode`，旧值 `NONE` / `DROP` / `RETURN` / `TELEPORT` 不变；
-- 旧存档不会迁移；
-- 未知字符串仍回退到 `DROP`；
-- 已有球体上没有新符文，因此不会自动变成自毁形态。
-
-## 6. 实现位置
-
-- `RuneCategory`：4 个大类，保留基础色。
-- `RuneSubcategory`：15 个流派，包含颜色与允许的大类校验。
-- `RuneStackGroup`：`NONE` / `RECOVERY` / `SPLIT` / `FLUID`，并标记是否全局互斥。
-- `RuneDefinition`：记录大类、流派、叠加规则、叠加组，并在构造时校验三者一致。
-- `RuneRegistry`：64 枚符文的完整注册表。
-- `RuneItem`：三层提示文案，物品名使用流派色。
-- `OrbBenchScreen`：槽位边框使用流派色；悬停同名 / 全局互斥组时显示红框。
-- `OrbDeckEngine`：修饰符文按叠加规则去重；新增 `mod_recovery_destroy` 分支。
-- `EchoBounceOrbEntity`：`DESTROY` 结算、碎片折算、携带物安全抛出。
-- 语言文件：中英文流派名、叠加组名、自毁协议名称与描述。
-- 资源：新符文模型、配方、进度、标签、16×16 贴图。
+`AlwaysCast` 是已废弃的存档键，读取时忽略，保存时不再写入。12 个停用的旧符文 ID 为 `material_sensor`、`mod_hitbox_up`、`mod_hitbox_down`、`support_dir_up`、`support_dir_down`、`support_dir_left`、`support_dir_right`、`support_overload_core`、`time_slow`、`excavate_3x3`、`healing_wave`、`echo_cond_skip`。它们不进入配方、结构战利品池或创造标签页，也不参与网格连线或玩法计算；仅保留物品注册 ID 以兼容旧存档。这些注册 ID 与旧存档键的兼容标记预定在下个大版本移除。

@@ -15,7 +15,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "echo_orb:rune_healing_wave"
+        "recipe": "echo_orb:rune_echo_low_speed"
       },
       "trigger": "minecraft:recipe_unlocked"
     }
@@ -28,7 +28,7 @@
   ],
   "rewards": {
     "recipes": [
-      "echo_orb:rune_healing_wave"
+      "echo_orb:rune_echo_low_speed"
     ]
   },
   "sends_telemetry_event": false

@@ -3,6 +3,7 @@
 
 Run from any directory: python tools/draw_runes.py (requires Pillow).
 Use --check to verify all existing PNG pixels without rewriting any files.
+Pass specific rune IDs to draw or check only those textures (without an atlas).
 The glyphs below are individually drawn in 9x9, not font characters.
 """
 
@@ -32,6 +33,7 @@ GLYPHS = {
     "owner_homing": "07357574736251 516002 5142 7384 16",
     "blink_teleport": "32141638 5636745838 736562634676 50",
     "swap_position": "133373 535173 5375 1575 1533 1537",
+    "speed_surge": "215427 518457 0323 0525",
     "precision_mine": "16305273 325257 11415154 0484",
     "sponge_absorb": "22426274564826441322 33 54 86 67 07",
     "obsidian_condense": "41057238581441 4144 4467 4427 44",
@@ -50,6 +52,7 @@ GLYPHS = {
     "area_expand": "33131331 53737371 35151737 55757757 44",
     "duration_extend": "1272 1464 1676 214366 51 57",
     "support_relay": "1230123442 4260526482 44 46 47",
+    "support_use_limit": "22727276262622 244474 334245 364656",
     "support_insulator": "2140626346573746252321 3236 5256 254565",
     "support_dir_up": "4741 144174 2555 26 56",
     "support_dir_down": "4147 144774 2353 22 52",
@@ -97,6 +100,7 @@ GLYPHS = {
     "mod_recovery_teleport": "17371517 51715351 244455 453477 36 66",
     "mod_recovery_tether": "214063663746253221 223444654647 4446 465767675647",
     "mod_orb_immune": "244172755847171524 324354553632 6345",
+    "mod_backpack_storage": "22727277272722 2474 4345 3335 5355",
     "mod_ore_filter": "1252725548474716271212 2333435363 2444 65 47",
     # Echo: engraved event seals, tally marks, and liturgical initials.
     "trigger_on_hit": "114477 4174 144548 224262 37 67",
@@ -105,6 +109,7 @@ GLYPHS = {
     "trigger_deathrattle": "234164664757372623 3648 5648 33 53 44",
     "echo_counter": "214747 4147 6167 1772 13 75",
     "echo_threshold": "1737475777 1452 3545 5472 51 76",
+    "echo_low_speed": "1474 4163 4147 474666 175777",
     "echo_cond_skip": "1742341777 244254 534157 07",
     "meta_echo_repeat": "135271746656 567686 63342625243545 432545",
     "meta_alpha": "164176 2646 36 5256 44",
@@ -317,10 +322,14 @@ def write_preview(groups, sprites):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("ids", nargs="*", metavar="RUNE_ID")
     args = parser.parse_args()
     actual_registry = registry()
     assert actual_registry and len(actual_registry) > 50, "Registry could not be parsed"
     groups = actual_registry | LEGACY
+    requested = set(args.ids)
+    if unknown := requested - groups.keys():
+        parser.error(f"Unknown rune IDs: {', '.join(sorted(unknown))}")
     assert groups.keys() == GLYPHS.keys(), (
         f"Missing glyphs: {groups.keys() - GLYPHS.keys()}; obsolete glyphs: {GLYPHS.keys() - groups.keys()}"
     )
@@ -334,15 +343,21 @@ def main():
     on_disk = set(TEXTURES.glob("rune_*.png")) | {TEXTURES / "blank_rune.png"}
     assert not on_disk - known, f"Unaccounted rune PNGs: {on_disk - known}"
     for id_, tile in sprites.items():
+        if requested and id_ not in requested:
+            continue
         path = texture_path(id_)
         if args.check:
             with Image.open(path) as actual:
                 assert actual.mode == "RGBA" and actual.size == tile.size and actual.tobytes() == tile.tobytes(), path
         else:
             tile.save(path, optimize=True)
+    action = 'Verified' if args.check else 'Drew'
+    if requested:
+        print(f"{action} {len(requested)} selected 16x16 RGBA textures: {', '.join(sorted(requested))}.")
+        return
     if not args.check:
         write_preview(groups, sprites)
-    print(f"{'Verified' if args.check else 'Drew'} {len(sprites)} distinct 16x16 RGBA textures: "
+    print(f"{action} {len(sprites)} distinct 16x16 RGBA textures: "
           f"{len(actual_registry)} registry runes, 4 legacy runes, 1 blank.")
     print("Roles:", dict(Counter(role for role, _ in groups.values())))
     print("Schools:", dict(Counter(school for _, school in groups.values())))
